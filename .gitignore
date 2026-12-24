@@ -15,3 +15,5 @@ report/_site/
 report/*_files/
 report/.quarto/
 /.quarto/
+
+**/*.quarto_ipynb
