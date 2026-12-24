@@ -1,0 +1,5 @@
+target,model,rmse_mean,rmse_std,r2_mean,r2_std
+math_w9,Gradient boosting,11.9,0.471,0.534,0.028
+math_w9,Linear regression,12.197,0.497,0.511,0.023
+read_w9,Gradient boosting,11.393,0.28,0.442,0.026
+read_w9,Linear regression,11.676,0.223,0.415,0.021

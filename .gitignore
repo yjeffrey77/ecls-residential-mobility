@@ -1,0 +1,17 @@
+#Data never goes in the repo: the public-use file stays in C:/ECLS_K and
+#01_get_data.R writes the extract and imputed files to data/
+data/*
+!data/README.md
+*.rds
+*.RData
+
+#R / Python / Quarto clutter
+.Rhistory
+.Rproj.user/
+.RData
+__pycache__/
+.venv/
+report/_site/
+report/*_files/
+report/.quarto/
+/.quarto/

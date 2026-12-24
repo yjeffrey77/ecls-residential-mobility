@@ -1,0 +1,182 @@
+---
+title: "Moving Through Elementary School"
+subtitle: "Residential mobility and children's academic and social outcomes, K–5th grade (ECLS-K:2011)"
+author: "Jeffrey Yo, Ph.D."
+format:
+  html:
+    toc: true
+    embed-resources: true
+    code-fold: true
+    theme: cosmo
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r setup}
+library(readr); library(dplyr); library(tidyr); library(knitr)
+res_dir <- "../output/results"; fig_dir <- "../output/figures"
+read <- function(f) read_csv(file.path(res_dir, f), show_col_types = FALSE, guess_max = 1e5)
+reg  <- read("regression_results.csv")
+fe   <- read("fixed_effects_results.csv")
+desc <- read("descriptives.csv")
+ml   <- read("ml_cv_metrics.csv")
+
+fmt <- function(x, d = 2) formatC(x, format = "f", digits = d)
+outcome_lab <- c(math = "Math", read = "Reading", social = "Social skills",
+                 extern = "Externalizing behavior")
+cum <- reg %>% filter(term == "cum_moves", method == "Multiple imputation")
+get <- function(o, s, col = "estimate_sd") cum %>% filter(outcome == o, sample == s) %>% pull(col)
+n_all <- desc %>% filter(sample == "All children") %>% pull(n) %>% first()
+n_lw  <- reg %>% filter(term == "cum_moves", outcome == "math", sample == "All children",
+                        method == "Listwise deletion") %>% pull(n)
+pct_lw <- round(100 * n_lw / n_all)
+```
+
+## The question
+
+Many children change homes during elementary school, and low-income families
+move more often. A move can mean a new school, new friends, and disrupted
+routines. This project asks:
+
+1. **How much?** Is the number of years a child moves between kindergarten and
+   5th grade related to 5th-grade math, reading, and social-behavioral skills?
+2. **When?** Do moves in early elementary school (K–2nd) matter more than later
+   ones (3rd–5th)?
+3. **For whom?** Do the patterns differ for children whose families were never,
+   sometimes, or always below 200% of the federal poverty line?
+4. **Within the same child:** does a child score lower in the year they move
+   than in their own non-move years?
+
+It follows the design of Coley & Kull (2016, *Child Development*) and applies
+it to the newer ECLS-K:2011 cohort, using only the public-use file.
+
+## Data
+
+The [Early Childhood Longitudinal Study, Kindergarten Class of 2010–11](https://nces.ed.gov/ecls/kindergarten2011.asp)
+follows a nationally representative sample of children from kindergarten
+through 5th grade. The analytic sample is the `r format(n_all, big.mark = ",")`
+children with a positive K–5 longitudinal weight (`W9C19P_9T29B0`).
+
+```{r descriptives}
+desc_labels <- c(math_w9 = "5th-grade math (IRT)", read_w9 = "5th-grade reading (IRT)",
+                 social_w9 = "5th-grade social skills (1-4)", extern_w9 = "5th-grade externalizing (1-4)",
+                 cum_moves = "Years with a move, K-5th (0-5)", prek_moves = "Moves before kindergarten",
+                 moved_k2 = "Moved in K-2nd", moved_35 = "Moved in 3rd-5th",
+                 sch_moves = "School changes, K-5th", male = "Male",
+                 low_birth_wt = "Low birth weight", married_at_birth = "Mother married at birth",
+                 immigrant_hh = "Immigrant household", english_home = "English at home")
+desc %>%
+  mutate(variable = desc_labels[variable], value = fmt(mean)) %>%
+  select(sample, variable, value) %>%
+  pivot_wider(names_from = sample, values_from = value) %>%
+  kable(caption = "Weighted means (proportions for yes/no items), pooled across imputations",
+        align = c("l", rep("r", 4)))
+```
+
+## Approach
+
+| Step | What it does | Why |
+|---|---|---|
+| Recoding | One function turns ECLS-K value labels into numeric codes and every "refused / don't know / not ascertained" code into missing | One rule for missing data instead of hundreds of hand-written recodes |
+| Multiple imputation | `mice` with 20 imputed datasets, pooled with Rubin's rules | Listwise deletion keeps only `r pct_lw`% of children for the math model and tilts the sample toward families who answered every survey |
+| Survey weights | Paired-jackknife (JK2) replicate weights through the `survey` package | Nationally representative estimates and correct standard errors |
+| Cumulative and timing models | 5th-grade outcome on moves, controlling for the same outcome in fall K, moves before K, and child, family, and school characteristics | Separates children who move from children who already differed at school entry |
+| Child fixed effects | Each child compared with themselves across 7 survey rounds | Removes every stable difference between families, measured or not |
+| Machine learning | Gradient boosting vs. linear regression, 5-fold weighted cross-validation, permutation importance | Checks for nonlinear patterns and shows which early signals predict 5th-grade scores best |
+
+## Findings
+
+### 1. Cumulative moves
+
+```{r}
+#| fig-cap: "Each point is the change in the 5th-grade outcome, in standard-deviation units, for each additional year with a move. Triangles use multiple imputation; circles use listwise deletion."
+include_graphics(file.path(fig_dir, "cumulative_moves.png"))
+```
+
+For all children, each additional year with a move is associated with a
+`r fmt(get("math", "All children"))` SD difference in 5th-grade math and a
+`r fmt(get("read", "All children"))` SD difference in reading, after
+accounting for where children started in fall of kindergarten.
+
+```{r cumulative-table}
+cum %>%
+  mutate(outcome = outcome_lab[outcome],
+         cell = paste0(fmt(estimate_sd), " [", fmt(conf_low_sd), ", ", fmt(conf_high_sd), "]")) %>%
+  select(outcome, sample, cell) %>%
+  pivot_wider(names_from = sample, values_from = cell) %>%
+  kable(caption = "Cumulative moves: adjusted difference per year with a move, SD units [95% CI]")
+```
+
+### 2. Timing
+
+```{r}
+#| fig-cap: "Difference in the 5th-grade outcome for children who moved in each grade span, holding moves in the other spans constant."
+include_graphics(file.path(fig_dir, "move_timing.png"))
+```
+
+```{r timing-table}
+reg %>%
+  filter(mobility == "timing", method == "Multiple imputation",
+         term %in% c("moved_k2", "moved_35")) %>%
+  mutate(term = c(moved_k2 = "Moved K-2nd", moved_35 = "Moved 3rd-5th")[term],
+         outcome = outcome_lab[outcome],
+         cell = paste0(fmt(estimate_sd), if_else(p_value < .05, "*", ""))) %>%
+  select(outcome, term, sample, cell) %>%
+  pivot_wider(names_from = sample, values_from = cell) %>%
+  kable(caption = "Early vs. later moves, SD units (* p < .05)")
+```
+
+### 3. Within-child comparisons
+
+```{r fe-table}
+fe %>%
+  filter(term == "moved") %>%
+  mutate(outcome = outcome_lab[outcome],
+         cell = paste0(fmt(estimate, 2), " (", fmt(std_error, 2), ")",
+                       if_else(p_value < .05, "*", ""))) %>%
+  select(waves, outcome, sample, cell) %>%
+  pivot_wider(names_from = sample, values_from = cell) %>%
+  kable(caption = "Child fixed effects: score in a move year vs. the same child's other years, in outcome points (SE). Controls: wave, family income, food stamps, school change, marital status, low-income status.")
+```
+
+The fixed-effects estimates answer a narrower question than the regressions
+above. They show the short-run dip in the year of a move, net of everything
+stable about the child and family.
+
+### 4. What predicts 5th-grade scores best?
+
+```{r ml-table}
+ml %>%
+  mutate(target = c(math_w9 = "Math", read_w9 = "Reading")[target],
+         `RMSE` = paste0(fmt(rmse_mean), " (", fmt(rmse_std), ")"),
+         `R2` = paste0(fmt(r2_mean), " (", fmt(r2_std), ")")) %>%
+  select(Outcome = target, Model = model, RMSE, `R2`) %>%
+  kable(caption = "5-fold cross-validated, survey-weighted performance (mean, SD across folds)")
+```
+
+```{r}
+#| fig-cap: "Permutation importance: how much worse the gradient-boosting model predicts when one feature is shuffled."
+include_graphics(file.path(fig_dir, "ml_importance.png"))
+```
+
+## Limitations
+
+- Moves are not randomly assigned. The regressions control for baseline
+  skills and family characteristics, and the fixed-effects models remove
+  stable family differences, but changes that happen alongside a move (job
+  loss, divorce, eviction) can still bias estimates.
+- Parent reports of moves count *rounds with a move*, not the exact number of
+  moves within a year.
+- The public-use file suppresses census region and child's country of birth,
+  which the original restricted-use analysis included.
+
+## Reproduce
+
+Everything above is produced by five scripts; see the
+[README](https://github.com/yjeffrey77/ecls-residential-mobility#readme).
+
+**Reference.** Coley, R. L., & Kull, M. (2016). Cumulative, timing-specific,
+and interactive models of residential mobility and children's cognitive and
+psychosocial skills. *Child Development, 87*(4), 1204–1220.
