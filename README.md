@@ -15,10 +15,15 @@
 
 ## Key findings
 
-<!-- Fill in 2-3 bullets from report/index.html after running on the real data, e.g.
-- Each additional year with a move is associated with a __ SD lower 5th-grade math score.
-- ...
--->
+Results are for 5,320 children, pooled across 20 imputed datasets (the prediction models use the first one). Differences are in standard deviations (SD) of the 5th-grade outcome, with 95% confidence intervals in brackets.
+
+- **How much?** Overall, moving had little or no relationship with 5th-grade outcomes once kindergarten skills and family background were taken into account. Each additional year with a move was associated with a 0.015 SD lower math score [-0.055, 0.025] and a 0.013 SD lower reading score [-0.062, 0.035]. Neither is statistically significant, and social skills and externalizing (acting-out) behavior showed no clear difference either.
+- **When?** For children overall, neither early (K–2nd) nor later (3rd–5th) moves were significantly related to any of the four outcomes.
+- **For whom?** The clearest subgroup differences were in externalizing behavior. Among sometimes-low-income children, each additional year with a move was associated with 0.12 SD more externalizing behavior [0.04, 0.21], but the estimate was smaller and not significant with listwise deletion. Among never-low-income children, an early move was associated with 0.19 SD more [0.03, 0.36], and this held with listwise deletion. In the other direction, always-low-income children who moved early scored 0.20 SD higher in reading [0.05, 0.34], though this was not significant with listwise deletion. Many subgroups were tested, so these results are tentative.
+- **Within the same child:** For children overall, scores in move years were not significantly different from the same child's other years.
+- **Prediction:** Fall kindergarten math was the strongest predictor of both 5th-grade math and reading. Gradient boosting did only slightly better than linear regression (cross-validated R² of 0.53 vs. 0.51 for math and 0.44 vs. 0.42 for reading).
+
+These are associations, not causal effects: families do not move at random.
 
 ## Methods at a glance
 
