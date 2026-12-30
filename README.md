@@ -49,11 +49,12 @@ R/
   make_synthetic.R      fake data with the real file's layout, for testing
 report/
   index.qmd             the technical article (renders to docs/ for GitHub Pages)
+  summary.qmd           the executive summary (also renders to docs/)
   styles.scss, fonts/   colors and font, matching yjeffrey77.github.io
 tests/
   test_recodes.R        unit tests for the recodes
   test_models.R         unit test for the regression solver
-render_report.sh        renders the article as a web page and a PDF
+render_report.sh        renders the article and summary (add --pdf for PDF copies)
 run_all.sh              runs everything in order
 ```
 
@@ -69,7 +70,7 @@ Open `ecls-residential-mobility.Rproj` in RStudio and run the scripts in order, 
 Rscript -e 'testthat::test_dir("tests")'
 ```
 
-`01_get_data.R` reads the public-use file from `C:/ECLS_K/2011` (change `ecls_dir` at the top of the script, or set `ECLS_DIR`). If the file isn't there, it downloads it from NCES (several GB). Set `N_IMPUTATIONS=5` for a faster run. `04_models.R` uses three R processes, which you can change with `N_CORES`. The PDF is printed with Microsoft Edge or Google Chrome; see [report/README.md](report/README.md) to render only the article. No data are stored in this repository.
+`01_get_data.R` reads the public-use file from `C:/ECLS_K/2011` (change `ecls_dir` at the top of the script, or set `ECLS_DIR`). If the file isn't there, it downloads it from NCES (several GB). Set `N_IMPUTATIONS=5` for a faster run. `04_models.R` uses three R processes, which you can change with `N_CORES`. See [report/README.md](report/README.md) to render only the article or its summary. No data are stored in this repository.
 
 ## Background
 
