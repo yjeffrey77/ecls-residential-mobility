@@ -50,7 +50,7 @@ code { color: $ink !important; background: none !important; padding: 0 !importan
 @media print {
   html { font-size: 10.4pt; }
   body { font-size: 10.4pt; }
-  #TOC, #quarto-margin-sidebar, .quarto-alternate-formats, .pdf-link { display: none !important; }
+  #TOC, #quarto-margin-sidebar, .quarto-alternate-formats, .top-link { display: none !important; }
   #quarto-content, .page-columns, main.content { display: block !important; margin: 0 !important; padding: 0 !important; max-width: none !important; width: 100% !important; }
   h2, h3, h4 { break-after: avoid; break-inside: avoid; }
   // reserve room under a heading, so it never sits alone at the foot of a page

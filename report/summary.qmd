@@ -1,0 +1,118 @@
+---
+title: "Does Moving Set Children Back?"
+subtitle: "Executive Summary of *Moving Through Elementary School*"
+author: "Jeffrey Yo, Ph.D."
+date: "2026-12-30"
+date-format: "MMMM YYYY"
+lang: en
+format:
+  html:
+    theme: [cosmo, styles.scss]
+    toc: false
+    embed-resources: true
+    fig-cap-location: top
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r setup}
+library(readr); library(dplyr); library(ggplot2)
+res_dir <- "../output/results"
+read <- function(f) read_csv(file.path(res_dir, f), show_col_types = FALSE, guess_max = 1e5)
+steps <- c("Moves only", "+ Starting point", "+ All covariates")
+gap <- read("regression_results.csv") %>%
+  filter(term == "cum_moves", sample == "All children", method == "Multiple imputation",
+         outcome %in% c("math", "read"), step %in% steps) %>%
+  mutate(points = abs(estimate), step = factor(step, levels = steps))
+pts <- function(o, k) formatC(gap$points[gap$outcome == o & gap$step == steps[k]], format = "f", digits = 1)
+de  <- read("descriptives.csv")
+dv  <- function(v) { x <- de$mean[de$variable == v & de$sample == "All children"]; stopifnot(length(x) == 1); x }
+moved <- 100 * (dv("moves_1") + dv("moves_2") + dv("moves_3plus"))
+```
+
+::: summary
+## Executive Summary
+
+Children who moved more during elementary school did score lower in 5th grade. But nearly all of that gap was explained by other things, such as the skills children had when they started kindergarten and their family's circumstances. Moving looks more like a sign that a child may need support than a cause of falling behind.
+:::
+
+## Introduction
+
+Millions of children in the United States change homes every year. A move can mean a new neighborhood, a new school, and new friends all at once. If moving itself holds children back, schools could step in whenever a child moves. If not, they need to look further.
+
+## Methods
+
+The data come from the Early Childhood Longitudinal Study, Kindergarten Class of 2010–11 (ECLS-K:2011), a national study run by the National Center for Education Statistics. This analysis follows 5,320 children from kindergarten through 5th grade and is weighted to represent U.S. children who attended kindergarten in 2010–11. It looks at 5th-grade math and reading scores, along with teachers' ratings of social skills and behavior. About `r round(moved)`% of the children moved at least once between the spring of kindergarten and the spring of 5th grade.
+
+The main analysis uses regression, which estimates how scores differ with each year that included a move while holding other factors constant. I built the models in three steps:
+
+1. **Simple comparison:** moving only.
+2. **Same starting skills:** adds each child's skills in the fall of kindergarten and any earlier moves.
+3. **Same starting skills and background:** adds child, family, and school characteristics, such as income and parents' education.
+
+Three further analyses checked the results from other angles. I ran the regressions separately by family income history and tested whether the groups differed. I used fixed-effects models to compare each child's move years with their own other years. I also used machine learning to test whether knowing about moves improves predictions of later scores.
+
+## Results
+
+**The gap nearly disappeared once the comparison was fairer.** For each year in which a child moved, their 5th-grade math score was `r pts("math", 1)` points lower. The average score was about `r round(dv("math_w9"))`. After accounting for starting skills and background, the gap was only `r pts("math", 3)` points, too small to tell apart from no gap at all. Reading followed the same pattern.
+
+```{r}
+#| label: fig-gap
+#| fig-cap: "How many points lower children scored in 5th grade for each year with a move"
+#| fig-alt: "Bar chart. The math and reading gaps shrink at each step, from about two points to well under half a point."
+#| fig-width: 8
+#| fig-height: 2.3
+#| fig-dpi: 250
+#| out-width: "100%"
+labs3 <- c("Simple comparison", "Same starting skills", "Same starting skills\nand background")
+gap %>%
+  mutate(step = factor(labs3[as.integer(step)], levels = rev(labs3)),
+         subject = c(math = "Math", read = "Reading")[outcome]) %>%
+  ggplot(aes(points, step, fill = step)) +
+  geom_col(width = .62) +
+  geom_text(aes(label = formatC(points, format = "f", digits = 1)), hjust = -.3, size = 4, color = "#14161f") +
+  facet_wrap(~ subject) +
+  scale_fill_manual(values = setNames(c("#8fa3ba", "#263445", "#ff8f5e"), labs3), guide = "none") +
+  scale_x_continuous(limits = c(0, 2.75), expand = c(0, 0)) +
+  labs(x = NULL, y = NULL) +
+  theme_minimal(base_size = 13) +
+  theme(panel.grid = element_blank(), axis.text.x = element_blank(),
+        axis.text.y = element_text(color = "#14161f"),
+        strip.text = element_text(face = "bold", hjust = 0, color = "#14161f"),
+        panel.spacing = unit(1.5, "lines"))
+```
+
+**When children moved made no clear difference.** Early moves and later moves looked much the same.
+
+**Children did about as well in years they moved as in years they did not.** This compares each child only with themselves.
+
+**The pattern was similar across income groups.** There were a few signs of more behavior problems in some groups, but they were not strong enough to rule out chance.
+
+**Knowing that a child had moved did not help predict later scores.** Math skill at the start of kindergarten was the best predictor, for both math and reading.
+
+## Discussion
+
+Moving appears to be more a marker of other circumstances than a major cause of lower scores. For schools, a recent move is easy to spot, but on its own it says little about how a child will do years later. Looking at what a child needs now, whether or not they have just moved, is likely to reach more of the children who need help.
+
+Other research differs on timing. A 2023 study of the same kindergarten class, using a different sample and more detailed location data, found gains after early moves and small losses after later ones.
+
+## Limitations
+
+- **The results show associations, not causes.** Families move for many reasons, and some of those reasons could not be measured.
+- **Different kinds of moves are combined.** A move to a better home and an eviction count the same here.
+- **Repeat moves are undercounted.** The survey shows whether a child moved in a given period, not how many times.
+
+## Technical Report
+
+The [full technical report](index.html) covers everything behind this summary. These links go straight to each part:
+
+- [Introduction](index.html#introduction): earlier research and the research questions
+- [Methodology](index.html#methodology): data, measures, and models
+- [Results](index.html#results): all tables and figures
+- [Discussion](index.html#discussion): how the findings compare with other studies
+- [Limitations](index.html#limitations-and-opportunities-for-future-research): what the study cannot show, and next steps
+- [Appendix](index.html#appendix-a-full-results): full results and technical notes
+
+The [code](https://github.com/yjeffrey77/ecls-residential-mobility) is also public.

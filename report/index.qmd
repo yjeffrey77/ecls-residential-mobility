@@ -85,8 +85,8 @@ r2   <- function(t, m) round(100 * ml$r2_mean[ml$target == t & ml$model == m & m
 impv <- function(t, f) imp$rmse_increase[imp$target == t & imp$feature == f]
 ```
 
-::: pdf-link
-[Download this article as a PDF](moving-through-elementary-school.pdf)
+::: top-link
+Short on time? [Read the executive summary](summary.html)
 :::
 
 ::: summary
@@ -130,7 +130,7 @@ Income complicates the picture because it is related both to moving and to achie
 
 Income also changes over time, and both its level and its direction can matter for children (Hill, 2021). Children who are persistently poor differ from those whose families pass through a difficult year (Dickerson & Popli, 2016; Lee, 2011; Najman et al., 2009). A single income measure cannot tell these groups apart, so this study groups children by their income history across elementary school.
 
-### **An In-Depth Examination of Coley and Kull’s (2016) Study** 
+### **An In-Depth Examination of Coley and Kull’s (2016) Study**
 
 Coley and Kull (2016) followed children in an earlier national cohort, the ECLS-K class of 1998–99, from kindergarten to 8th grade. They found that children who moved more had weaker cognitive skills and more behavioral difficulties. The associations were small, between 0.01 and 0.11 standard deviations (SD) per move. They accounted for family income but did not look separately at children with different income histories.
 
@@ -168,7 +168,7 @@ The analytic sample is the `r big(n_all)` children with a positive K–5 longitu
 @tbl-measures summarizes the main variables. Reliabilities are the published ranges for the study (Tourangeau et al., 2015, 2019).
 
 | Measure | Source | Definition |
-|:-----------------------|:-----------------------|:-----------------------|
+|:---|:---|:---|
 | Math and reading | Direct assessment | Item response theory (IRT) scale scores, comparable across grades. Reliability is .92 for math and .86 to .95 for reading. |
 | Social skills | Teacher | Mean of the self-control and interpersonal skills scales (1 = never to 4 = very often). Reliability is .79 to .81 and .85 to .88. |
 | Externalizing behavior | Teacher | Acting out, such as being impulsive (1 to 4, higher is worse). Reliability is .86 to .89. |
@@ -178,7 +178,7 @@ The analytic sample is the `r big(n_all)` children with a positive K–5 longitu
 | Moves before kindergarten | Parent | Number of homes lived in since birth, for at least four months each, minus one. |
 | Income history | Parent | Rounds below 200% of the federal poverty line, out of six: never (0), sometimes (1 to 5), or always (6). |
 
-: Main measures {#tbl-measures tbl-colwidths="[22,16,62]"}
+: Main measures {#tbl-measures tbl-colwidths="\[22,16,62\]"}
 
 ::: note
 For 1st grade, a move is inferred from the number of homes a child had lived in since the last count. In later grades, parents were asked directly whether they had moved since the last interview.
@@ -380,7 +380,7 @@ This does not mean that moving is harmless for every child. These are averages, 
 Coley and Kull found small negative associations of 0.01 to 0.11 SD per move. The results here do not contradict the lower end of that range, because the intervals include effects that small. They do make the upper end look unlikely for 5th-grade math and reading in this cohort. @tbl-compare lists differences between the studies that could explain the gap.
 
 |   | Coley & Kull (2016) | This study |
-|:-----------------------|:-----------------------|:-----------------------|
+|:---|:---|:---|
 | Cohort | Kindergarten class of 1998–99 | Kindergarten class of 2010–11 |
 | Data | Restricted-use file | Public-use file |
 | Measure of moving | Number of moves, asked about every two years | Whether the child moved, asked about every year |
@@ -388,7 +388,7 @@ Coley and Kull found small negative associations of 0.01 to 0.11 SD per move. Th
 | Sample | Broader weight, more imputed data | Children followed through 5th grade, less imputed data |
 | Family income | Covariate | Covariate, separate models by income history, and tests of group differences |
 
-: How the two studies differ {#tbl-compare tbl-colwidths="[22,36,42]"}
+: How the two studies differ {#tbl-compare tbl-colwidths="\[22,36,42\]"}
 
 Two of these differences seem most important. First, the later cohort started school just after the Great Recession, when the mix of families who moved, and their reasons, may have been different. Second, the yearly yes-or-no question used here misses repeat moves within a year, which may be the most disruptive kind.
 
