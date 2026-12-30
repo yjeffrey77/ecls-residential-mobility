@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 330" font-family="Figtree, 'Segoe UI', Arial, sans-serif" font-size="15" fill="#14161f">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#263445"/></marker></defs>
+<text x="20" y="24" font-weight="700">Residential moves, K–5th</text>
+<rect x="20" y="40" width="250" height="60" rx="6" fill="#263445"/><text x="145" y="75" text-anchor="middle" fill="#fff">How many years with a move</text>
+<rect x="20" y="124" width="250" height="60" rx="6" fill="#263445"/><text x="145" y="159" text-anchor="middle" fill="#fff">When the moves happened</text>
+<text x="590" y="24" font-weight="700">5th-grade outcomes</text>
+<rect x="590" y="40" width="250" height="144" rx="6" fill="#fff" stroke="#263445" stroke-width="2"/>
+<text x="715" y="71" text-anchor="middle">Math and reading</text><text x="715" y="98" text-anchor="middle">Social skills</text><text x="715" y="125" text-anchor="middle">Externalizing behavior</text><text x="715" y="152" text-anchor="middle">Internalizing behavior</text>
+<g stroke="#263445" stroke-width="2.2" marker-end="url(#a)"><path d="M270 70H586"/><path d="M270 154H586"/></g>
+<text x="355" y="61" font-weight="700" text-anchor="middle">Question 1</text><text x="355" y="145" font-weight="700" text-anchor="middle">Question 2</text>
+<rect x="300" y="236" width="260" height="60" rx="6" fill="#ff8f5e"/><text x="430" y="262" text-anchor="middle">Family income history</text><text x="430" y="282" text-anchor="middle" font-size="13">never, sometimes, or always low-income</text>
+<path d="M450 236V74" stroke="#ff8f5e" stroke-width="2.6" stroke-dasharray="6 4"/><text x="462" y="205" font-weight="700">Question 3</text>
+<text x="20" y="256" font-size="13" fill="#555b6e">Also accounted for: skills in fall of K,</text><text x="20" y="274" font-size="13" fill="#555b6e">earlier moves, and child, family,</text><text x="20" y="292" font-size="13" fill="#555b6e">and school characteristics</text>
+<text x="590" y="256" font-size="13" fill="#555b6e">Question 4 compares each child</text><text x="590" y="274" font-size="13" fill="#555b6e">with themselves across years</text>
+</svg>

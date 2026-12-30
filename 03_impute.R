@@ -111,7 +111,8 @@ plot_vars <- plot_vars[plot_vars %in% names(imp$imp)]
 
 dir.create(figures_dir, recursive = TRUE, showWarnings = FALSE)
 png(file.path(figures_dir, "imputation_convergence.png"), width = 1000, height = 700)
-print(plot(imp, plot_vars))
+#one row per variable, all on one page (a png keeps only the last page)
+print(plot(imp, plot_vars, layout = c(2, length(plot_vars))))
 dev.off()
 
 message("Saved ", N_IMP, " imputed datasets")

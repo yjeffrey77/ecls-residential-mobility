@@ -1,13 +1,19 @@
 ---
 title: "Moving Through Elementary School"
-subtitle: "Residential mobility and children's academic and social outcomes, K–5th grade (ECLS-K:2011)"
+subtitle: "Residential moves and children's academic and social outcomes from kindergarten to 5th grade"
 author: "Jeffrey Yo, Ph.D."
+date: "2026-12-30"
+date-format: "MMMM YYYY"
+lang: en
 format:
   html:
+    theme: [cosmo, styles.scss]
     toc: true
+    toc-depth: 2
     embed-resources: true
-    code-fold: true
-    theme: cosmo
+    html-math-method: mathml
+    fig-cap-location: top
+    tbl-cap-location: top
 execute:
   echo: false
   warning: false
@@ -16,167 +22,587 @@ execute:
 
 ```{r setup}
 library(readr); library(dplyr); library(tidyr); library(knitr)
+opts_chunk$set(out.width = "100%")
 res_dir <- "../output/results"; fig_dir <- "../output/figures"
 read <- function(f) read_csv(file.path(res_dir, f), show_col_types = FALSE, guess_max = 1e5)
 reg  <- read("regression_results.csv")
+int  <- read("interaction_results.csv")
 fe   <- read("fixed_effects_results.csv")
 desc <- read("descriptives.csv")
+miss <- read("missingness.csv")
 ml   <- read("ml_cv_metrics.csv")
+gain <- read("ml_moves_gain.csv")
+imp  <- read("ml_importance.csv")
 
-fmt <- function(x, d = 2) formatC(x, format = "f", digits = d)
-outcome_lab <- c(math = "Math", read = "Reading", social = "Social skills",
-                 extern = "Externalizing behavior")
-cum <- reg %>% filter(term == "cum_moves", method == "Multiple imputation")
-get <- function(o, s, col = "estimate_sd") cum %>% filter(outcome == o, sample == s) %>% pull(col)
+# formatting: no "-0.00", and a true minus sign
+fmt <- function(x, d = 2) {
+  s <- formatC(x, format = "f", digits = d)
+  s <- sub("^-(0\\.?0*)$", "\\1", s)
+  sub("^-", "\u2212", s)
+}
+big <- function(x) format(x, big.mark = ",")
+pval <- function(p) if_else(p < .001, "< .001", sub("^0", "", formatC(p, format = "f", digits = 3)))
+star <- function(p) if_else(p < .05, "*", "")
+ci   <- function(lo, hi, d = 2) paste0("[", fmt(lo, d), ", ", fmt(hi, d), "]")
+
+out_lab <- c(math = "Math", read = "Reading", social = "Social skills",
+             extern = "Externalizing", intern = "Internalizing")
+samples <- c("All children", "Never low-income", "Sometimes low-income", "Always low-income")
+steps   <- c("Moves only", "+ Starting point", "+ All covariates")
+full <- reg %>% filter(step == "+ All covariates")
+mi   <- full %>% filter(method == "Multiple imputation")
+lw   <- full %>% filter(method == "Listwise deletion")
+
+# one estimate with its interval, for use in sentences
+one <- function(d, o, tm, s = "All children", what = "both", digits = 2) {
+  r <- d %>% filter(outcome == o, term == tm, sample == s)
+  stopifnot(nrow(r) == 1)
+  est <- fmt(r$estimate_sd, digits); int <- ci(r$conf_low_sd, r$conf_high_sd, digits)
+  switch(what, est = est, ci = int, abs = fmt(abs(r$estimate_sd), digits),
+         p = pval(r$p_value), both = paste(est, "SD", int))
+}
+stp <- function(o, s) reg %>% filter(outcome == o, term == "cum_moves", step == s,
+  sample == "All children", method == "Multiple imputation")
+raw <- function(o, s) fmt(abs(stp(o, s)$estimate))
+# percent of the raw gap accounted for by step k
+share <- function(o, k) round(100 * (1 - stp(o, steps[k])$estimate / stp(o, steps[1])$estimate))
+
+dv  <- function(v, s = "All children") desc %>% filter(variable == v, sample == s) %>% pull(mean)
+pct <- function(v, s = "All children") paste0(fmt(100 * dv(v, s), 0), "%")
 n_all <- desc %>% filter(sample == "All children") %>% pull(n) %>% first()
-n_lw  <- reg %>% filter(term == "cum_moves", outcome == "math", sample == "All children",
-                        method == "Listwise deletion") %>% pull(n)
-pct_lw <- round(100 * n_lw / n_all)
+n_lw  <- function(o) lw %>% filter(term == "cum_moves", outcome == o, sample == "All children") %>% pull(n)
+pct_lw <- round(100 * n_lw("math") / n_all); pct_lw_social <- round(100 * n_lw("social") / n_all)
+
+# income-group tests, adjusted for the number of tests (Benjamini-Hochberg)
+sub_tests <- mi %>%
+  filter(sample != "All children", term %in% c("cum_moves", "moved_k2", "moved_35")) %>%
+  mutate(p_fdr = p.adjust(p_value, "BH"))
+int_tests <- int %>% filter(grepl(":", term)) %>% mutate(p_fdr = p.adjust(p_value, "BH"))
+
+fe1  <- function(o) { r <- fe %>% filter(term == "moved", waves == "1st-5th only", sample == "All children", outcome == o)
+  paste(fmt(r$estimate_sd), "SD", ci(r$conf_low_sd, r$conf_high_sd)) }
+r2   <- function(t, m) round(100 * ml$r2_mean[ml$target == t & ml$model == m & ml$features == "With moves"])
+impv <- function(t, f) imp$rmse_increase[imp$target == t & imp$feature == f]
 ```
 
-## The question
+::: pdf-link
+[Download this article as a PDF](moving-through-elementary-school.pdf)
+:::
 
-Many children change homes during elementary school, and low-income families
-move more often. A move can mean a new school, new friends, and disrupted
-routines. This project asks:
+::: summary
+## Summary
 
-1. **How much?** Is the number of years a child moves between kindergarten and
-   5th grade related to 5th-grade math, reading, and social-behavioral skills?
-2. **When?** Do moves in early elementary school (K–2nd) matter more than later
-   ones (3rd–5th)?
-3. **For whom?** Do the patterns differ for children whose families were never,
-   sometimes, or always below 200% of the federal poverty line?
-4. **Within the same child:** does a child score lower in the year they move
-   than in their own non-move years?
+Children who change homes often tend to do worse in school. This study asks whether moving itself is linked to later outcomes, or whether it mostly travels with other differences between families. It follows `r big(n_all)` children in a nationally representative U.S. study from kindergarten through 5th grade and looks at math, reading, social skills, and behavior.
 
-It follows the design of Coley & Kull (2016, *Child Development*) and applies
-it to the newer ECLS-K:2011 cohort, using only the public-use file.
+-   **The raw gap is real, but it nearly disappears once children's circumstances are taken into account.** Each year with a move went with a 5th-grade math score `r raw("math", steps[1])` points lower. After accounting for starting skills and family background, the difference was `r raw("math", steps[3])` points, too small to tell apart from zero. Reading, social skills, and behavior followed the same pattern.
+-   **Timing made no clear difference**, and children did not do measurably worse in years they moved than in their own other years.
+-   **A few links with behavior appeared in some income groups**, but none held up after adjusting for the number of tests. They are leads for future research.
+-   **Knowing a child's moves did not improve predictions** of 5th-grade scores. Math skill in fall of kindergarten was by far the strongest predictor of both math and reading.
 
-## Data
+The findings suggest that support should follow what children need, rather than a recent move alone. They are associations and do not show cause and effect.
+:::
 
-The [Early Childhood Longitudinal Study, Kindergarten Class of 2010–11](https://nces.ed.gov/ecls/kindergarten2011.asp)
-follows a nationally representative sample of children from kindergarten
-through 5th grade. The analytic sample is the `r format(n_all, big.mark = ",")`
-children with a positive K–5 longitudinal weight (`W9C19P_9T29B0`).
+## Introduction
 
-```{r descriptives}
-desc_labels <- c(math_w9 = "5th-grade math (IRT)", read_w9 = "5th-grade reading (IRT)",
-                 social_w9 = "5th-grade social skills (1-4)", extern_w9 = "5th-grade externalizing (1-4)",
-                 cum_moves = "Years with a move, K-5th (0-5)", prek_moves = "Moves before kindergarten",
-                 moved_k2 = "Moved in K-2nd", moved_35 = "Moved in 3rd-5th",
-                 sch_moves = "School changes, K-5th", male = "Male",
-                 low_birth_wt = "Low birth weight", married_at_birth = "Mother married at birth",
-                 immigrant_hh = "Immigrant household", english_home = "English at home")
-desc %>%
-  mutate(variable = desc_labels[variable], value = fmt(mean)) %>%
-  select(sample, variable, value) %>%
-  pivot_wider(names_from = sample, values_from = value) %>%
-  kable(caption = "Weighted means (proportions for yes/no items), pooled across imputations",
-        align = c("l", rep("r", 4)))
-```
+Moving is a common part of childhood in the United States. In 2023, about 5.1 million children ages 1 to 17, or 7.4%, had moved in the past year. Among children ages 1 to 4, the rate was 10.7% (U.S. Census Bureau, 2023). Moving is also unevenly spread. About 12.3% of people in poverty had moved, compared with 7.1% of people with incomes of at least 150% of the poverty line, and renters moved about four times as often as homeowners. A move can bring a new neighborhood, a new school, and new routines all at once. For young children, this happens during years that matter a great deal for academic development (Morrison et al., 2019).
 
-## Approach
+What moving does to children is less settled. Earlier studies pointed both ways. Some linked moves to weaker academic and social outcomes, especially for younger children and those facing economic hardship (Coley & Kull, 2016; Cutuli et al., 2013; Obradović et al., 2009; Ziol-Guest & McKenna, 2014). Others found little or no link once child and family characteristics were taken into account (Howland et al., 2017; Tobin, 2016).
 
-| Step | What it does | Why |
-|---|---|---|
-| Recoding | One function turns ECLS-K value labels into numeric codes and every "refused / don't know / not ascertained" code into missing | One rule for missing data instead of hundreds of hand-written recodes |
-| Multiple imputation | `mice` with 20 imputed datasets, pooled with Rubin's rules | Listwise deletion keeps only `r pct_lw`% of children for the math model and tilts the sample toward families who answered every survey |
-| Survey weights | Paired-jackknife (JK2) replicate weights through the `survey` package | Nationally representative estimates and correct standard errors |
-| Cumulative and timing models | 5th-grade outcome on moves, controlling for the same outcome in fall K, moves before K, and child, family, and school characteristics | Separates children who move from children who already differed at school entry |
-| Child fixed effects | Each child compared with themselves across 7 survey rounds | Removes every stable difference between families, measured or not |
-| Machine learning | Gradient boosting vs. linear regression, 5-fold weighted cross-validation, permutation importance | Checks for nonlinear patterns and shows which early signals predict 5th-grade scores best |
+Newer research has not settled the question. A meta-analysis of 64 studies found a small to medium association between childhood moves and poorer health-related outcomes, and it named family socioeconomic status among the main confounders (Simsek et al., 2021). Some studies still find a link after adjusting for family background, including one that ties more moves to more mental health symptoms in middle childhood (Putnick et al., 2025). Others conclude that the circumstances around a move matter more than the move itself (Gambaro et al., 2022).
 
-## Findings
+The distinction has practical weight. If moving itself sets children back, a move is a useful trigger for extra support. If moving mostly travels alongside other disadvantages, support aimed only at movers will miss many of the children who need it.
 
-### 1. Cumulative moves
+### What counts as a move, and why it might matter
+
+A residential move is simply a change of home, but the reasons vary widely. Some families move because of a job loss, a divorce, or an eviction. Others move toward a safer neighborhood or a better school (Anderson, Leventhal, & Dupéré, 2014; Anderson, Leventhal, Newman, & Dupéré, 2014; Cordes et al., 2019). These differences show up in children's outcomes. In North Carolina, children who moved from high- to low-deprivation neighborhoods had higher 4th-grade test scores than children who moved only between high-deprivation ones (Bravo et al., 2024). Eviction is among the most disruptive kinds of move. One national study of urban children linked eviction in middle childhood to lower cognitive scores (Schwartz et al., 2022), while court records from Chicago and New York showed more absences and school changes but little evidence of lower test scores (Collinson et al., 2025).
+
+A residential move is also not the same as a school move. A child can change homes without changing schools, or the reverse (Lleras & McKillip, 2017; Welsh, 2017).
+
+This study draws on the bioecological model of development (Bronfenbrenner & Morris, 2006). In that model, children develop through regular, increasingly complex interactions with the people around them, such as parents, teachers, and friends. A move can disrupt those interactions by changing where they happen and who takes part. Three expectations follow:
+
+-   **Amount.** More moves mean more disruption, so effects could build up.
+-   **Timing.** Early elementary school lays the foundation for later learning, so early moves could matter more.
+-   **Context.** Families with more resources may be better able to cushion a move, so effects could be larger for children who spend more time in low-income households.
+
+### Mixed evidence on moves and family income
+
+Income complicates the picture because it is related both to moving and to achievement (Paulus et al., 2021; Sirin, 2005). A recent meta-analysis found moderate correlations between socioeconomic status and achievement, from .22 to .28, that have grown stronger since the 1990s (Liu et al., 2022). Research on how the two work together points in different directions. In Minneapolis, homeless and highly mobile students scored lower than low-income students who were not mobile, which suggests that instability matters beyond income (Cutuli et al., 2013). In a large Northeastern city, housing status did not meaningfully predict achievement among low-income students (Tobin, 2016). And in a study of families in large U.S. cities, moving three or more times before age five was linked to worse school readiness only among poor children (Ziol-Guest & McKenna, 2014).
+
+Income also changes over time, and both its level and its direction can matter for children (Hill, 2021). Children who are persistently poor differ from those whose families pass through a difficult year (Dickerson & Popli, 2016; Lee, 2011; Najman et al., 2009). A single income measure cannot tell these groups apart, so this study groups children by their income history across elementary school.
+
+### **An In-Depth Examination of Coley and Kull’s (2016) Study** 
+
+Coley and Kull (2016) followed children in an earlier national cohort, the ECLS-K class of 1998–99, from kindergarten to 8th grade. They found that children who moved more had weaker cognitive skills and more behavioral difficulties. The associations were small, between 0.01 and 0.11 standard deviations (SD) per move. They accounted for family income but did not look separately at children with different income histories.
+
+More recent work has turned to a newer cohort, the ECLS-K class of 2010–11. Anastasio and Leventhal (2023) compared children with themselves over time and found that the type and timing of a move mattered. Moves in kindergarten through 2nd grade were linked to gains in achievement and executive function that built up over time. Moves in 3rd through 5th grade were linked to small losses, mainly when children changed neighborhoods. These patterns did not differ by family income. Their study did not examine social skills or behavior, and the authors note that it could not account for the cumulative effect of several moves.
+
+This article extends Coley and Kull's approach to the 2010–11 cohort. It covers behavior as well as achievement, and it adds three things: a direct test of whether income groups differ from one another, an adjustment for the number of tests run, and a machine-learning comparison that asks whether knowing about moves helps predict later scores.
+
+### Current Study
+
+Utilizing the Early Childhood Longitudinal Study, Kindergarten Class of 2010–11 (ECLS-K:2011), a nationally representative sample of students who were followed from kindergarten through 5th grade, this study replicates and extends Coley and Kull’s (2016) work. It examines the extent to which the number of years with a residential move, and the timing of those moves, are associated with elementary school students’ academic and socioemotional outcomes, overall and by family income history. The primary research questions were:
+
+1.  **How much?** Is the number of years a child moves between kindergarten and 5th grade related to 5th-grade outcomes? *I expected more moves to go with worse outcomes.*
+2.  **When?** Do moves in early elementary school (K–2nd) matter more than later ones (3rd–5th)? *I expected earlier moves to matter more.*
+3.  **For whom?** Do the patterns differ for children whose families were never, sometimes, or always low-income? *I expected stronger negative associations for children with longer spells of low income.*
+4.  **Within the same child:** does a child do worse in a year they move than in their own other years? *I expected a dip in move years.*
+
+@fig-map shows how the questions fit together. A fifth, more practical question runs alongside them: *does knowing a child's moving history improve predictions of 5th-grade scores?*
+
+![How the research questions fit together](conceptual_map.svg){#fig-map fig-alt="Diagram. The number and timing of residential moves point to 5th-grade outcomes, and family income history may change the strength of those links."}
+
+## Methodology
+
+### Data
+
+The data come from the [Early Childhood Longitudinal Study, Kindergarten Class of 2010–11](https://nces.ed.gov/ecls/kindergarten2011.asp) (ECLS-K:2011), a study run by the National Center for Education Statistics. It drew a nationally representative sample of kindergartners from public and private schools in 90 sampling areas made up of counties or groups of counties, and followed them through 5th grade. Children were assessed directly, and their parents and teachers were surveyed (Tourangeau et al., 2015, 2019). This study uses only the public-use file, so anyone can reproduce it.
+
+I use seven rounds of data: fall and spring of kindergarten, and each spring from 1st through 5th grade. The fall rounds of 1st and 2nd grade covered only a subsample and are left out.
+
+### Sample
+
+The analytic sample is the `r big(n_all)` children with a positive K–5 longitudinal weight (`W9C19P_9T29B0`). The weight makes the sample represent U.S. children who attended kindergarten in 2010–11, and it adjusts for children, parents, and teachers who did not take part in every round.
+
+### Measures
+
+@tbl-measures summarizes the main variables. Reliabilities are the published ranges for the study (Tourangeau et al., 2015, 2019).
+
+| Measure | Source | Definition |
+|:-----------------------|:-----------------------|:-----------------------|
+| Math and reading | Direct assessment | Item response theory (IRT) scale scores, comparable across grades. Reliability is .92 for math and .86 to .95 for reading. |
+| Social skills | Teacher | Mean of the self-control and interpersonal skills scales (1 = never to 4 = very often). Reliability is .79 to .81 and .85 to .88. |
+| Externalizing behavior | Teacher | Acting out, such as being impulsive (1 to 4, higher is worse). Reliability is .86 to .89. |
+| Internalizing behavior | Teacher | Signs of anxiety, sadness, or low self-esteem (1 to 4, higher is worse). Reliability is .73 to .79. |
+| Years with a move | Parent | Number of the five periods between spring of kindergarten and spring of 5th grade in which the child moved (0 to 5). |
+| Early and later moves | Parent | Any move from K to 2nd grade, and any move from 2nd to 5th grade. |
+| Moves before kindergarten | Parent | Number of homes lived in since birth, for at least four months each, minus one. |
+| Income history | Parent | Rounds below 200% of the federal poverty line, out of six: never (0), sometimes (1 to 5), or always (6). |
+
+: Main measures {#tbl-measures tbl-colwidths="[22,16,62]"}
+
+::: note
+For 1st grade, a move is inferred from the number of homes a child had lived in since the last count. In later grades, parents were asked directly whether they had moved since the last interview.
+:::
+
+The models also account for age at kindergarten entry, race and ethnicity, sex, low birth weight, multiple birth, mother's marital status at birth, parent education and employment, immigrant household, home language, first-time kindergartner status, special education, private school in kindergarten and in 5th grade, school changes, the share of schoolmates eligible for free or reduced-price lunch, and school locale.
+
+### Missing data
+
+Missingness was low, at most `r fmt(100 * max(miss$pct_missing), 1)`% for any one variable. It adds up across variables, though: keeping only children with complete data would leave `r pct_lw`% of the sample for the math model and `r pct_lw_social`% for the social skills model, and would lean toward families who answered every survey. I therefore used multiple imputation by chained equations (van Buuren & Groothuis-Oudshoorn, 2011) to create 20 completed datasets, ran every model in each, and combined the results with Rubin's (1987) rules. Results from complete cases appear as a robustness check.
+
+### Weights and standard errors
+
+All estimates use the full-sample longitudinal weight (`W9C19P_9T29B0`). Standard errors come from the study's 80 paired-jackknife replicate weights (`W9C19P_9T29B1` to `W9C19P_9T29B80`), which account for the sampling of areas and schools (Lumley, 2004).
+
+### Models
+
+**Questions 1 and 2: how much and when.** The main models regress each 5th-grade outcome on residential moves:
+
+$$
+Y_{i,5} = \beta_0 + \beta_1 \text{Moves}_{i,K\text{–}5} + \beta_2 \text{Moves}_{i,\text{birth–}K} + \beta_3 Y_{i,K} + \gamma' X_i + \varepsilon_i
+$$ {#eq-main}
+
+Here $Y_{i,5}$ is child $i$'s outcome in 5th grade, $Y_{i,K}$ is the same outcome in fall of kindergarten, and $X_i$ holds the child, family, and school characteristics. For the timing question, the number of years with a move is replaced by indicators for early and later moves, and in a second version by an indicator for each of the five periods.
+
+Each model is built in three steps, to show what the link between moves and outcomes looks like before and after accounting for other differences:
+
+1.  **Moves only.** The raw association.
+2.  **Starting point.** Adds moves before kindergarten and the child's own fall-of-kindergarten level.
+3.  **All covariates.** Adds the child, family, and school characteristics.
+
+**Question 3: for whom.** I fit the full models separately for the three income-history groups. Finding a significant result in one group but not in another does not show that the groups differ, so I also test the difference directly, with interactions between moves and income history in the full sample.
+
+**Question 4: within the same child.** Even a rich set of covariates can miss reasons that some families move and others do not. Fixed-effects models avoid part of this problem by comparing each child only with themselves:
+
+$$
+Y_{it} - \bar{Y}_i = \beta_1 (\text{Moved}_{it} - \overline{\text{Moved}}_i) + \gamma' (X_{it} - \bar{X}_i) + \delta_t + \varepsilon_{it}
+$$ {#eq-fe}
+
+Anything about a child or family that stays the same over time drops out. The models include grade indicators and time-varying controls: family income, food stamps, school change, marital status, and low-income status. The main version uses 1st through 5th grade, where each move indicator covers about one year. A second version adds the two kindergarten rounds, whose only available indicator is whether the child had moved at any time since birth.
+
+**Prediction.** Finally, I compare linear regression with gradient boosting, a machine learning method that can pick up curves and interactions on its own (Friedman, 2001). Both predict 5th-grade math and reading from fall-of-kindergarten skills, background characteristics, income history, and moves. Performance is measured with 5-fold cross-validation, so models are always scored on children they have not seen. Running each model with and without the moving variables shows what those variables add. Permutation importance (Breiman, 2001) shows how much worse the boosting model does when one variable is shuffled. The prediction models use the first imputed dataset.
+
+### Interpretation of Estimates
+
+Estimates are in standard deviations of the outcome unless noted, with 95% confidence intervals (CIs) in brackets. For math and reading, negative values mean lower scores. For externalizing and internalizing behavior, positive values mean *more* problems. Because the income-group analyses involve many tests, I also report p-values adjusted for the false discovery rate (Benjamini & Hochberg, 1995) and treat those results as exploratory.
+
+## Results
+
+### Who moves - Descriptive Analyses
+
+Most children stayed put; from spring of kindergarten to spring of 5th grade, `r pct("moves_1")` of children moved in one year, `r pct("moves_2")` in two, and `r pct("moves_3plus")` in three or more, which leaves about `r fmt(100 * (1 - dv("moves_1") - dv("moves_2") - dv("moves_3plus")), 0)`% with no move at all. Moving was tied to income (@tbl-desc). Children who were sometimes or always low-income averaged `r fmt(dv("cum_moves", "Sometimes low-income"))` and `r fmt(dv("cum_moves", "Always low-income"))` years with a move, about twice the `r fmt(dv("cum_moves", "Never low-income"))` among children who were never low-income. Both groups also had lower 5th-grade scores than children who were never low-income. This is why a raw comparison of movers and non-movers can mislead.
 
 ```{r}
-#| fig-cap: "Each point is the change in the 5th-grade outcome, in standard-deviation units, for each additional year with a move. Triangles use multiple imputation; circles use listwise deletion."
-include_graphics(file.path(fig_dir, "cumulative_moves.png"))
+#| label: tbl-desc
+#| tbl-cap: "Weighted sample characteristics by family income history"
+dl <- c(math_w9 = "5th-grade math (IRT score)", read_w9 = "5th-grade reading (IRT score)",
+  social_w9 = "5th-grade social skills (1-4)", extern_w9 = "5th-grade externalizing (1-4)",
+  intern_w9 = "5th-grade internalizing (1-4)", cum_moves = "Years with a move, K-5th (0-5)",
+  moved_k2 = "Moved in K-2nd (%)", moved_35 = "Moved in 3rd-5th (%)",
+  prek_moves = "Moves before kindergarten", sch_moves = "School changes, K-5th",
+  married_at_birth = "Mother married at birth (%)", `parent_edBA or higher` = "Parent with a bachelor's degree (%)",
+  immigrant_hh = "Immigrant household (%)", english_home = "English at home (%)")
+is_pct <- function(l) grepl("%", l, fixed = TRUE)
+ns <- desc %>% distinct(sample, n)
+tab <- desc %>% filter(variable %in% names(dl)) %>%
+  mutate(label = dl[variable], value = if_else(is_pct(label), fmt(100 * mean, 0), fmt(mean, 2)),
+         sample = paste0(sample, " (n = ", big(n), ")")) %>%
+  arrange(match(variable, names(dl))) %>%
+  select(` ` = label, sample, value) %>% pivot_wider(names_from = sample, values_from = value)
+kable(tab, align = "lrrrr")
 ```
 
-For all children, each additional year with a move is associated with a
-`r fmt(get("math", "All children"))` SD difference in 5th-grade math and a
-`r fmt(get("read", "All children"))` SD difference in reading, after
-accounting for where children started in fall of kindergarten.
+::: note
+Weighted means and percentages, pooled across 20 imputed datasets. Group sizes are from the first imputed dataset, because income in spring of kindergarten was imputed for some children. [Table A1](#table-a1) has the full list.
+:::
 
-```{r cumulative-table}
-cum %>%
-  mutate(outcome = outcome_lab[outcome],
-         cell = paste0(fmt(estimate_sd), " [", fmt(conf_low_sd), ", ", fmt(conf_high_sd), "]")) %>%
-  select(outcome, sample, cell) %>%
-  pivot_wider(names_from = sample, values_from = cell) %>%
-  kable(caption = "Cumulative moves: adjusted difference per year with a move, SD units [95% CI]")
-```
+### Question 1: Is the number of years a child moves between kindergarten and 5th grade related to 5th-grade outcomes?
 
-### 2. Timing
+**The raw link between moving and outcomes is real, but it fades as other differences are taken into account.** On their own, more years with a move went with lower math and reading scores, weaker social skills, and more behavior problems (@fig-steps). For math, the gap was `r raw("math", steps[1])` points per year with a move. Accounting for where children started in kindergarten cut it to `r raw("math", steps[2])` points, and adding child, family, and school characteristics brought it down to `r raw("math", steps[3])` points, which cannot be told apart from zero.
+
+![Difference in 5th-grade outcomes per year with a move, as controls are added. The starting point is the same skill in fall of kindergarten plus moves before kindergarten.](../output/figures/stepwise_moves.png){#fig-steps fig-alt="Dot plot. For all five outcomes the estimate moves toward zero as controls are added. With all covariates, every interval includes zero."}
 
 ```{r}
-#| fig-cap: "Difference in the 5th-grade outcome for children who moved in each grade span, holding moves in the other spans constant."
-include_graphics(file.path(fig_dir, "move_timing.png"))
+#| label: tbl-steps
+#| tbl-cap: "Cumulative moves and 5th-grade outcomes as controls are added, all children"
+reg %>% filter(term == "cum_moves", sample == "All children", method == "Multiple imputation") %>%
+  mutate(Outcome = out_lab[outcome],
+         cell = paste0(fmt(estimate_sd), star(p_value), " ", ci(conf_low_sd, conf_high_sd))) %>%
+  select(Outcome, step, cell) %>% pivot_wider(names_from = step, values_from = cell) %>%
+  kable(align = "lrrr")
 ```
 
-```{r timing-table}
-reg %>%
-  filter(mobility == "timing", method == "Multiple imputation",
-         term %in% c("moved_k2", "moved_35")) %>%
-  mutate(term = c(moved_k2 = "Moved K-2nd", moved_35 = "Moved 3rd-5th")[term],
-         outcome = outcome_lab[outcome],
-         cell = paste0(fmt(estimate_sd), if_else(p_value < .05, "*", ""))) %>%
-  select(outcome, term, sample, cell) %>%
-  pivot_wider(names_from = sample, values_from = cell) %>%
-  kable(caption = "Early vs. later moves, SD units (* p < .05)")
-```
+::: note
+Standard deviations of the outcome per additional year with a move, with 95% CIs. n = `r big(n_all)`. \* p \< .05.
+:::
 
-### 3. Within-child comparisons
+With all covariates, each additional year with a move was associated with a `r one(mi, "math", "cum_moves")` difference in math and `r one(mi, "read", "cum_moves")` in reading. The estimates for social skills (`r one(mi, "social", "cum_moves")`), externalizing (`r one(mi, "extern", "cum_moves")`), and internalizing behavior (`r one(mi, "intern", "cum_moves")`) were not significant either. The hypothesis that more moves would go with worse outcomes was not supported.
 
-```{r fe-table}
-fe %>%
-  filter(term == "moved") %>%
-  mutate(outcome = outcome_lab[outcome],
-         cell = paste0(fmt(estimate, 2), " (", fmt(std_error, 2), ")",
-                       if_else(p_value < .05, "*", ""))) %>%
-  select(waves, outcome, sample, cell) %>%
-  pivot_wider(names_from = sample, values_from = cell) %>%
-  kable(caption = "Child fixed effects: score in a move year vs. the same child's other years, in outcome points (SE). Controls: wave, family income, food stamps, school change, marital status, low-income status.")
-```
+The intervals matter as much as the point estimates. For math, they rule out a deficit much larger than `r fmt(abs(mi$conf_low_sd[mi$outcome == "math" & mi$term == "cum_moves" & mi$sample == "All children"]))` SD per year with a move. They do not rule out a very small one.
 
-The fixed-effects estimates answer a narrower question than the regressions
-above. They show the short-run dip in the year of a move, net of everything
-stable about the child and family.
+One earlier signal did hold up. Moves *before* kindergarten remained associated with weaker social skills and more externalizing and internalizing behavior in 5th grade, by about 0.04 to 0.05 SD per move, even with every covariate included ([Table A2](#table-a2)). This was not one of the study's questions, and it deserves a study of its own.
 
-### 4. What predicts 5th-grade scores best?
+### Question 2: Do moves in early elementary school (K–2nd) matter more than later ones (3rd–5th)?
 
-```{r ml-table}
-ml %>%
-  mutate(target = c(math_w9 = "Math", read_w9 = "Reading")[target],
-         `RMSE` = paste0(fmt(rmse_mean), " (", fmt(rmse_std), ")"),
-         `R2` = paste0(fmt(r2_mean), " (", fmt(r2_std), ")")) %>%
-  select(Outcome = target, Model = model, RMSE, `R2`) %>%
-  kable(caption = "5-fold cross-validated, survey-weighted performance (mean, SD across folds)")
-```
+Neither early nor later moves were significantly related to any 5th-grade outcome once all covariates were included (@tbl-timing). The largest estimate for all children was for early moves and externalizing behavior, at `r one(mi, "extern", "moved_k2")`. Splitting the moves into five separate periods shows no consistent pattern (@fig-timing). The hypothesis that early moves matter more was not supported.
 
 ```{r}
-#| fig-cap: "Permutation importance: how much worse the gradient-boosting model predicts when one feature is shuffled."
-include_graphics(file.path(fig_dir, "ml_importance.png"))
+#| label: tbl-timing
+#| tbl-cap: "Early and later moves and 5th-grade outcomes, with all covariates"
+mi %>% filter(term %in% c("moved_k2", "moved_35")) %>%
+  mutate(Outcome = out_lab[outcome], Move = c(moved_k2 = "K-2nd", moved_35 = "3rd-5th")[term],
+         sample = factor(sample, samples),
+         cell = paste0(fmt(estimate_sd), star(p_value), " ", ci(conf_low_sd, conf_high_sd))) %>%
+  arrange(match(outcome, names(out_lab)), desc(term), sample) %>%
+  select(Outcome, Move, sample, cell) %>% pivot_wider(names_from = sample, values_from = cell) %>%
+  kable(align = "llrrrr")
 ```
 
-## Limitations
+::: note
+Standard deviations, with 95% CIs. \* p \< .05 before adjusting for the number of tests.
+:::
 
-- Moves are not randomly assigned. The regressions control for baseline
-  skills and family characteristics, and the fixed-effects models remove
-  stable family differences, but changes that happen alongside a move (job
-  loss, divorce, eviction) can still bias estimates.
-- Parent reports of moves count *rounds with a move*, not the exact number of
-  moves within a year.
-- The public-use file suppresses census region and child's country of birth,
-  which the original restricted-use analysis included.
+![Difference in 5th-grade outcomes for children who moved in each period, holding moves in other periods constant, with 95% confidence intervals](../output/figures/move_timing.png){#fig-timing fig-alt="Dot plot of estimates by period, outcome, and income group. Most intervals include zero and there is no consistent pattern."}
 
-## Reproduce
+### Question 3: Do the patterns differ for children whose families were never, sometimes, or always low-income?
 
-Everything above is produced by five scripts; see the
-[README](https://github.com/yjeffrey77/ecls-residential-mobility#readme).
+Math and reading looked much the same in all three income groups: no estimate for cumulative moves differed from zero (@fig-cumulative). Behavior was more varied. Four patterns stand out before adjusting for the number of tests:
 
-**Reference.** Coley, R. L., & Kull, M. (2016). Cumulative, timing-specific,
-and interactive models of residential mobility and children's cognitive and
-psychosocial skills. *Child Development, 87*(4), 1204–1220.
+-   **Sometimes low-income children** showed more externalizing behavior with each year with a move (`r one(mi, "extern", "cum_moves", "Sometimes low-income")`) and with an early move (`r one(mi, "extern", "moved_k2", "Sometimes low-income")`). Both estimates shrank and lost significance among complete cases (`r one(lw, "extern", "cum_moves", "Sometimes low-income", "est")` and `r one(lw, "extern", "moved_k2", "Sometimes low-income", "est")` SD).
+-   **Never low-income children** showed more externalizing behavior after an early move (`r one(mi, "extern", "moved_k2", "Never low-income")`). The estimate held among complete cases (`r one(lw, "extern", "moved_k2", "Never low-income", "est")` SD).
+-   **Never low-income children** also showed more internalizing behavior with each year with a move (`r one(mi, "intern", "cum_moves", "Never low-income")`) and with an early move (`r one(mi, "intern", "moved_k2", "Never low-income")`). Both held among complete cases.
+-   **Always low-income children** who moved early had *higher* reading scores (`r one(mi, "read", "moved_k2", "Always low-income")`), the opposite of what I expected. This was not significant among complete cases.
+
+![Difference in 5th-grade outcomes per year with a move, by family income history, with all covariates and 95% confidence intervals](../output/figures/cumulative_moves.png){#fig-cumulative fig-alt="Dot plot by income group. Intervals for math and reading all include zero. Externalizing for sometimes low-income and internalizing for never low-income children are above zero."}
+
+**These results should be read as leads, not findings.** They come from `r nrow(sub_tests)` tests, of which `r c("four", "five", "six", "seven")[sum(sub_tests$p_value < .05) - 3]` fell below p \< .05. Two or three would be expected by chance alone. After adjusting for the false discovery rate, `r c("none", "one", "two", "three")[sum(sub_tests$p_fdr < .05) + 1]` remained significant (the smallest adjusted p-value is `r sub("^0", "", fmt(min(sub_tests$p_fdr)))`). The direct tests of whether groups differ tell the same story. Of `r nrow(int_tests)` comparisons with never low-income children, only `r c("none", "one", "two", "three")[sum(int_tests$p_value < .05) + 1]` reached p \< .05, both for social skills among always low-income children, and neither survived the adjustment ([Table A4](#table-a4)). The hypothesis that moves would be hardest on children with long spells of low income was not supported. If anything, the behavior estimates leaned the other way.
+
+### Question 4: Does a child do worse in a year they move than in their own other years?
+
+Comparing children only with themselves leads to the same conclusion. From 1st through 5th grade, children did not do measurably worse in the years they moved (@tbl-fe). For all children, the estimate was `r fe1("math")` for math and `r fe1("read")` for reading. One estimate out of 20 reached p \< .05, for social skills among sometimes low-income children, which is what chance alone would produce.
+
+```{r}
+#| label: tbl-fe
+#| tbl-cap: "Outcomes in years with a move compared with the same child's other years, 1st-5th grade"
+fe %>% filter(term == "moved", waves == "1st-5th only") %>%
+  mutate(Outcome = out_lab[outcome], cell = paste0(fmt(estimate_sd), star(p_value), " ", ci(conf_low_sd, conf_high_sd))) %>%
+  select(Outcome, sample, cell) %>% pivot_wider(names_from = sample, values_from = cell) %>%
+  kable(align = "lrrrr")
+```
+
+::: note
+Standard deviations of the outcome across children and grades, with 95% CIs. \* p \< .05 before adjusting for the number of tests.
+:::
+
+Adding the kindergarten rounds gives similar results, with one exception: a lower math score among sometimes low-income children ([Table A5](#table-a5)). I put less weight on that version, because its kindergarten rounds count a move at any time since birth as a recent move.
+
+### Does knowing about moves help predict later scores?
+
+It did not. Models that knew a child's full moving history predicted 5th-grade scores no better than models that did not (@tbl-ml). This held for linear regression and for gradient boosting, which would have been able to use a curved or conditional relationship if there were a strong one.
+
+```{r}
+#| label: tbl-ml
+#| tbl-cap: "Share of variation in 5th-grade scores explained (R²), with and without moving variables"
+tg <- c(math_w9 = "Math", read_w9 = "Reading")
+ml %>% mutate(cell = paste0(fmt(r2_mean, 3), " (", fmt(r2_std, 3), ")")) %>%
+  select(target, model, features, cell) %>% pivot_wider(names_from = features, values_from = cell) %>%
+  left_join(gain, by = c("target", "model")) %>%
+  arrange(target, desc(model)) %>%
+  transmute(Outcome = tg[target], Model = model, `Without moves`, `With moves`,
+            `Change from adding moves` = fmt(mean, 3)) %>%
+  kable(align = "llrrr")
+```
+
+::: note
+Mean (standard deviation) across five cross-validation folds, survey-weighted. Moving variables are years with a move, each yearly indicator, and moves before kindergarten.
+:::
+
+Gradient boosting did slightly better than linear regression, explaining `r r2("math_w9", "Gradient boosting")`% of the variation in math and `r r2("read_w9", "Gradient boosting")`% in reading, compared with `r r2("math_w9", "Linear regression")`% and `r r2("read_w9", "Linear regression")`%. The small gain suggests that the simpler models used for the main questions are not missing much.
+
+Fall-of-kindergarten math was the strongest predictor of both outcomes (@fig-importance). Shuffling it raised the typical prediction error by `r fmt(impv("math_w9", "math_w1"), 1)` points for math and `r fmt(impv("read_w9", "math_w1"), 1)` points for reading. It mattered more for later reading than fall-of-kindergarten reading did (`r fmt(impv("read_w9", "read_w1"), 1)` points). Years with a move made no measurable difference to either one.
+
+![Increase in prediction error when each variable is shuffled, for the ten most important variables in the gradient boosting models. Lines show the standard deviation across shuffles.](../output/figures/ml_importance.png){#fig-importance fig-alt="Two bar charts. Fall of kindergarten math is far ahead of every other predictor for both 5th-grade math and reading."}
+
+## Discussion
+
+Across a national sample of `r big(n_all)` children, moving during elementary school had little or no association with where children stood in 5th grade, once their starting point and background were taken into account. That was true for the amount of moving, for its timing, and for comparisons of children with themselves.
+
+### Why the raw gap fades
+
+The step-by-step models show the clearest result; children who moved more did score lower. Where they started in kindergarten, before any of the moves being studied, accounted for `r share("math", 2)`% of the gap in math and `r share("read", 2)`% in reading. With characteristics such as parent education, race and ethnicity, and family income added, the models accounted for `r share("math", 3)`% in both subjects. This pattern fits a view of moving as a marker of other circumstances more than a major cause of lower scores. This matches research that points to the circumstances around a move more than the move itself (Gambaro et al., 2022; Howland et al., 2017; Tobin, 2016).
+
+For schools, the practical point is about targeting. A recent move is easy to see in an enrollment file, but on its own it says little about how a child will be doing years later. A child's current skills say far more. Support based on what children need, whether or not they have just moved, is likely to reach more of the right children than support triggered by a move alone.
+
+This does not mean that moving is harmless for every child. These are averages, and they combine a move to a better home with an eviction, which recent studies suggest are very different events (Bravo et al., 2024; Schwartz et al., 2022). The leads on behavior, and the link between moves before kindergarten and later behavior, suggest that social adjustment is a better place to look for effects than test scores.
+
+### Compared with Coley and Kull (2016)
+
+Coley and Kull found small negative associations of 0.01 to 0.11 SD per move. The results here do not contradict the lower end of that range, because the intervals include effects that small. They do make the upper end look unlikely for 5th-grade math and reading in this cohort. @tbl-compare lists differences between the studies that could explain the gap.
+
+|   | Coley & Kull (2016) | This study |
+|:-----------------------|:-----------------------|:-----------------------|
+| Cohort | Kindergarten class of 1998–99 | Kindergarten class of 2010–11 |
+| Data | Restricted-use file | Public-use file |
+| Measure of moving | Number of moves, asked about every two years | Whether the child moved, asked about every year |
+| Outcomes measured in | 8th grade | 5th grade |
+| Sample | Broader weight, more imputed data | Children followed through 5th grade, less imputed data |
+| Family income | Covariate | Covariate, separate models by income history, and tests of group differences |
+
+: How the two studies differ {#tbl-compare tbl-colwidths="[22,36,42]"}
+
+Two of these differences seem most important. First, the later cohort started school just after the Great Recession, when the mix of families who moved, and their reasons, may have been different. Second, the yearly yes-or-no question used here misses repeat moves within a year, which may be the most disruptive kind.
+
+### Compared with recent work on the same cohort
+
+Anastasio and Leventhal (2023) also studied the 2010–11 cohort but found clearer patterns by timing: gains after moves in kindergarten through 2nd grade, and small losses after moves between neighborhoods in 3rd through 5th grade. In this study, neither early nor later moves were related to 5th-grade achievement for children overall. The estimates for later moves lean the same way as theirs, at `r one(mi, "math", "moved_35")` in math and `r one(mi, "read", "moved_35")` in reading, but they cannot be told apart from zero.
+
+The samples are also quite different, even though the cohort is the same. Their analysis needed census-tract data, so it included about 9,900 children, or roughly 60% of the full sample by their account. Those children were more likely to rent and had lower incomes than the children left out. This study includes the `r big(n_all)` children with a K–5 longitudinal weight, which adjusts for children, parents, and teachers who did not take part in every round. Moving was also more common in their sample: about 59% of children moved at least once, compared with about `r fmt(100 * (dv("moves_1") + dv("moves_2") + dv("moves_3plus")), 0)`% here, although the two studies measured moves differently.
+
+Differences in design may matter as well. Their restricted-use data let them separate moves within a neighborhood from moves between neighborhoods, which the public file cannot do, so different kinds of moves are averaged together here. They also followed scores in every grade and added up the association of a move over the years after it. This study instead looks at where children stood in 5th grade, given where they started. The two studies agree on family income: neither found clear evidence that the link between moving and achievement depends on it.
+
+## Limitations and Opportunities for Future Research
+
+**Families do not move at random.** The covariates and fixed effects account for a great deal, but not for events that happen alongside a move, such as a job loss, a divorce, or an eviction. These estimates are associations, not causal effects.
+
+**The survey does not separate types of moves.** It does not capture the distance, the change in neighborhood quality, or whether the move was wanted. A move to a better neighborhood and a forced move may have opposite effects that cancel out. Future work should measure the reasons for moving and separate summer moves from those during the school year.
+
+**Repeat moves are undercounted.** The measure counts years with a move, not the number of moves. This would tend to blur differences between children who moved once and those who moved often.
+
+**Some covariates come after the moves.** School changes, 5th-grade school type, and 5th-grade school lunch rates are measured during or after the period in which children moved. If a move does harm partly by forcing a change of school, controlling for school changes removes that part. The full models therefore estimate the association with moving *apart from* those pathways. The starting-point models do not have this issue, but they leave more background differences in place.
+
+**Highly mobile families may be missing.** Children who move often are harder to follow. The weight adjusts for dropout using known characteristics, but if the most mobile children left the study for reasons the weight does not capture, these results would understate the risks. Comparing results under less restrictive weights would be a useful next step.
+
+**Data limitations of the publicly available dataset.** Census region and the child's country of birth are available only in the restricted-use file.
+
+**The income-group findings are exploratory.** Splitting children into three income groups produced `r nrow(sub_tests)` separate tests. With that many, two or three would be expected to look significant by chance alone, even if moving made no difference. Six did, and none remained significant after adjusting for the number of tests. This study therefore cannot say whether those patterns are real. A stronger check would name the specific patterns in advance, such as early moves and behavior among children who were never low-income, and then test only those in a different group of children.
+
+## Conclusion
+
+Children who move more during elementary school do score lower on average, but in this study starting skills and family background accounted for nearly all of the difference. With those taken into account, the number and timing of moves have little association with 5th-grade outcomes, and knowing about them does little to improve predictions. Moving still marks families who may need support. The evidence here suggests looking past the move itself, to the skills children bring to school and the circumstances around them.
+
+## References
+
+::: references
+Anastasio, R. J., & Leventhal, T. (2023). Elementary disruptions? Exploring residential move type, timing, and duration of implications during middle childhood. *Child Development, 94*(5), e264–e278. <https://doi.org/10.1111/cdev.13939>
+
+Anderson, S., Leventhal, T., & Dupéré, V. (2014). Residential mobility and the family context: A developmental approach. *Journal of Applied Developmental Psychology, 35*(2), 70–78. <https://doi.org/10.1016/j.appdev.2013.11.004>
+
+Anderson, S., Leventhal, T., Newman, S., & Dupéré, V. (2014). Residential mobility among children: A framework for child and family policy. *Cityscape, 16*(1), 5–36.
+
+Benjamini, Y., & Hochberg, Y. (1995). Controlling the false discovery rate: A practical and powerful approach to multiple testing. *Journal of the Royal Statistical Society: Series B, 57*(1), 289–300.
+
+Bravo, M. A., Zephyr, D., & Miranda, M. L. (2024). Residential instability, neighborhood deprivation, and outcomes for children. *BMC Public Health, 24*, 3343. <https://doi.org/10.1186/s12889-024-20846-6>
+
+Breiman, L. (2001). Random forests. *Machine Learning, 45*(1), 5–32. <https://doi.org/10.1023/A:1010933404324>
+
+Bronfenbrenner, U., & Morris, P. A. (2006). The bioecological model of human development. In R. M. Lerner (Ed.), *Handbook of child psychology: Vol. 1. Theoretical models of human development* (6th ed., pp. 793–828). Wiley.
+
+Coley, R. L., & Kull, M. (2016). Cumulative, timing-specific, and interactive models of residential mobility and children's cognitive and psychosocial skills. *Child Development, 87*(4), 1204–1220. <https://doi.org/10.1111/cdev.12535>
+
+Collinson, R., Dutz, D., Humphries, J. E., Mader, N., Tannenbaum, D., & van Dijk, W. (2025). *The effects of eviction on children* (NBER Working Paper No. 33659). National Bureau of Economic Research. <https://doi.org/10.3386/w33659>
+
+Cordes, S. A., Schwartz, A. E., & Stiefel, L. (2019). The effect of residential mobility on student performance: Evidence from New York City. *American Educational Research Journal, 56*(4), 1380–1411. <https://doi.org/10.3102/0002831218822828>
+
+Cutuli, J. J., Desjardins, C. D., Herbers, J. E., Long, J. D., Heistad, D., Chan, C.-K., Hinz, E., & Masten, A. S. (2013). Academic achievement trajectories of homeless and highly mobile students: Resilience in the context of chronic and acute risk. *Child Development, 84*(3), 841–857. <https://doi.org/10.1111/cdev.12013>
+
+Dickerson, A., & Popli, G. K. (2016). Persistent poverty and children's cognitive development: Evidence from the UK Millennium Cohort Study. *Journal of the Royal Statistical Society: Series A, 179*(2), 535–558. <https://doi.org/10.1111/rssa.12128>
+
+Friedman, J. H. (2001). Greedy function approximation: A gradient boosting machine. *Annals of Statistics, 29*(5), 1189–1232. <https://doi.org/10.1214/aos/1013203451>
+
+Gambaro, L., Buttaro, A., Jr., Joshi, H., & Lennon, M. C. (2022). Does residential mobility affect child development at age five? A comparative study of children born in U.S. and U.K. cities. *Developmental Psychology, 58*(4), 700–713. <https://doi.org/10.1037/dev0001288>
+
+Hill, H. D. (2021). Family income level, variability, and trend as predictors of child achievement and behavior. *Demography, 58*(4), 1499–1524. <https://doi.org/10.1215/00703370-9357529>
+
+Howland, A., Chen, L.-T., Chen, M.-E., & Min, M. (2017). Exploring socio-demographics, mobility, and living arrangement as risk factors for academic performance among children experiencing homelessness. *Preventing School Failure, 61*(4), 268–279. <https://doi.org/10.1080/1045988X.2016.1272541>
+
+Lee, J.-S. (2011). The effects of persistent poverty on children's physical, socio-emotional, and learning outcomes. *Child Indicators Research, 4*(4), 725–747. <https://doi.org/10.1007/s12187-011-9120-8>
+
+Liu, J., Peng, P., Zhao, B., & Luo, L. (2022). Socioeconomic status and academic achievement in primary and secondary education: A meta-analytic review. *Educational Psychology Review, 34*(4), 2867–2896. <https://doi.org/10.1007/s10648-022-09689-y>
+
+Lleras, C., & McKillip, M. (2017). When children move: Behavior and achievement outcomes during elementary school. *The Journal of Educational Research, 110*(2), 177–187. <https://doi.org/10.1080/00220671.2015.1060930>
+
+Lumley, T. (2004). Analysis of complex survey samples. *Journal of Statistical Software, 9*(8), 1–19. <https://doi.org/10.18637/jss.v009.i08>
+
+Morrison, F. J., Kim, M. H., Connor, C. M., & Grammer, J. K. (2019). The causal impact of schooling on children's development: Lessons for developmental science. *Current Directions in Psychological Science, 28*(5), 441–449. <https://doi.org/10.1177/0963721419855661>
+
+Najman, J. M., Hayatbakhsh, M. R., Heron, M. A., Bor, W., O'Callaghan, M. J., & Williams, G. M. (2009). The impact of episodic and chronic poverty on child cognitive development. *The Journal of Pediatrics, 154*(2), 284–289. <https://doi.org/10.1016/j.jpeds.2008.08.052>
+
+Obradović, J., Long, J. D., Cutuli, J. J., Chan, C.-K., Hinz, E., Heistad, D., & Masten, A. S. (2009). Academic achievement of homeless and highly mobile children in an urban school district: Longitudinal evidence on risk, growth, and resilience. *Development and Psychopathology, 21*(2), 493–518. <https://doi.org/10.1017/S0954579409000273>
+
+Paulus, L., Spinath, F. M., & Hahn, E. (2021). How do educational inequalities develop? The role of socioeconomic status, cognitive ability, home environment, and self-efficacy along the educational path. *Intelligence, 86*, 101528. <https://doi.org/10.1016/j.intell.2021.101528>
+
+Putnick, D. L., Tyris, J., McAdam, J., Ghassabian, A., Mendola, P., Sundaram, R., & Yeung, E. (2025). Neighborhood opportunity and residential instability: Associations with mental health in middle childhood. *Journal of Child Psychology and Psychiatry, 66*(7), 1018–1028. <https://doi.org/10.1111/jcpp.14116>
+
+Rubin, D. B. (1987). *Multiple imputation for nonresponse in surveys*. Wiley.
+
+Schwartz, G. L., Leifheit, K. M., Chen, J. T., Arcaya, M. C., & Berkman, L. F. (2022). Childhood eviction and cognitive development: Developmental timing-specific associations in an urban birth cohort. *Social Science & Medicine, 292*, 114544. <https://doi.org/10.1016/j.socscimed.2021.114544>
+
+Simsek, M., Costa, R., & de Valk, H. A. G. (2021). Childhood residential mobility and health outcomes: A meta-analysis. *Health & Place, 71*, 102650. <https://doi.org/10.1016/j.healthplace.2021.102650>
+
+Sirin, S. R. (2005). Socioeconomic status and academic achievement: A meta-analytic review of research. *Review of Educational Research, 75*(3), 417–453. <https://doi.org/10.3102/00346543075003417>
+
+Tobin, K. J. (2016). Homeless students and academic achievement: Evidence from a large urban area. *Urban Education, 51*(2), 197–220. <https://doi.org/10.1177/0042085914543116>
+
+Tourangeau, K., Nord, C., Lê, T., Sorongon, A. G., Hagedorn, M. C., & Daly, P. (2015). *Early Childhood Longitudinal Study, Kindergarten Class of 2010–2011 (ECLS-K:2011), user's manual for the ECLS-K:2011 kindergarten data file and electronic codebook, public version* (NCES 2015-074). National Center for Education Statistics.
+
+Tourangeau, K., Nord, C., Lê, T., Wallner-Allen, K., Vaden-Kiernan, N., & Blaker, L. (2019). *Early Childhood Longitudinal Study, Kindergarten Class of 2010–11 (ECLS-K:2011), user's manual for the ECLS-K:2011 kindergarten–fifth grade data file and electronic codebook, public version* (NCES 2019-051). National Center for Education Statistics.
+
+U.S. Census Bureau. (2023). *Geographic mobility: 2023* (Table 1). Current Population Survey, Annual Social and Economic Supplement. <https://www.census.gov/data/tables/2023/demo/geographic-mobility/cps-2023.html>
+
+van Buuren, S., & Groothuis-Oudshoorn, K. (2011). mice: Multivariate imputation by chained equations in R. *Journal of Statistical Software, 45*(3), 1–67. <https://doi.org/10.18637/jss.v045.i03>
+
+Welsh, R. O. (2017). School hopscotch: A comprehensive review of K–12 student mobility in the United States. *Review of Educational Research, 87*(3), 475–511. <https://doi.org/10.3102/0034654316672068>
+
+Ziol-Guest, K. M., & McKenna, C. C. (2014). Early childhood housing instability and school readiness. *Child Development, 85*(1), 103–113. <https://doi.org/10.1111/cdev.12105>
+:::
+
+::: appendix-start
+## Appendix A: Full Results
+:::
+
+::: {#table-a1}
+```{r}
+al <- c(math_w9 = "Math, 5th grade (IRT)", read_w9 = "Reading, 5th grade (IRT)", social_w9 = "Social skills, 5th grade",
+  extern_w9 = "Externalizing, 5th grade", intern_w9 = "Internalizing, 5th grade", math_w1 = "Math, fall K (IRT)",
+  read_w1 = "Reading, fall K (IRT)", social_w1 = "Social skills, fall K", extern_w1 = "Externalizing, fall K",
+  intern_w1 = "Internalizing, fall K", cum_moves = "Years with a move, K-5th", moves_1 = "One year with a move",
+  moves_2 = "Two years with a move", moves_3plus = "Three or more years with a move", moved_k2 = "Moved in K-2nd",
+  moved_35 = "Moved in 3rd-5th", prek_moves = "Moves before kindergarten", sch_moves = "School changes, K-5th",
+  age_w1 = "Age in fall K (months)", male = "Male", raceWhite = "White", raceBlack = "Black", raceHispanic = "Hispanic",
+  `raceAsian/Pacific Islander` = "Asian or Pacific Islander", `raceAmerican Indian/Alaska Native` = "American Indian or Alaska Native",
+  raceMultiracial = "Multiracial", low_birth_wt = "Low birth weight", first_time_k = "First-time kindergartner",
+  special_ed = "Special education", married_at_birth = "Mother married at birth", `parent_edLess than HS` = "Parents: less than high school",
+  `parent_edHigh school` = "Parents: high school", `parent_edSome college` = "Parents: some college",
+  `parent_edBA or higher` = "Parents: bachelor's or higher", parent_employed = "Parent employed", immigrant_hh = "Immigrant household",
+  english_home = "English at home", private_k = "Private kindergarten", localeCity = "City", localeSuburb = "Suburb",
+  localeTown = "Town", localeRural = "Rural")
+stopifnot(all(desc$variable %in% names(al)))
+desc %>% mutate(cell = paste0(fmt(mean), " (", fmt(se), ")"), Variable = al[variable]) %>%
+  select(Variable, sample, cell) %>% pivot_wider(names_from = sample, values_from = cell) %>%
+  kable(align = "lrrrr", caption = "Table A1. Weighted means (standard errors) for all study variables. Yes/no items are proportions.")
+```
+:::
+
+::: {#table-a2}
+```{r}
+cl <- c(cum_moves = "Years with a move, K-5th", prek_moves = "Moves before kindergarten", lag = "Same outcome in fall K",
+  age_w1 = "Age in fall K (months)", raceBlack = "Black", raceHispanic = "Hispanic", `raceAsian/Pacific Islander` = "Asian or Pacific Islander",
+  `raceAmerican Indian/Alaska Native` = "American Indian or Alaska Native", raceMultiracial = "Multiracial", male = "Male",
+  low_birth_wt = "Low birth weight", multiple_birth = "Multiple birth", married_at_birth = "Mother married at birth",
+  `parent_edHigh school` = "Parents: high school", `parent_edSome college` = "Parents: some college", `parent_edBA or higher` = "Parents: bachelor's or higher",
+  parent_employed = "Parent employed", immigrant_hh = "Immigrant household", english_home = "English at home", first_time_k = "First-time kindergartner",
+  special_ed = "Special education", private_k = "Private kindergarten", private_5 = "Private school, 5th grade", sch_moves = "School changes, K-5th",
+  frl_50plus = "School lunch eligibility 50% or more", localeSuburb = "Suburb", localeTown = "Town", localeRural = "Rural",
+  `income_groupSometimes low-income` = "Sometimes low-income", `income_groupAlways low-income` = "Always low-income")
+a2 <- mi %>% filter(mobility == "cumulative", sample == "All children", term != "(Intercept)") %>%
+  mutate(term = if_else(term == paste0(outcome, "_w1"), "lag", term))
+stopifnot(all(a2$term %in% names(cl)))
+a2 %>% mutate(cell = paste0(fmt(estimate_sd), star(p_value), " (", fmt(std_error_sd), ")"), Predictor = cl[term], o = out_lab[outcome]) %>%
+  arrange(match(term, names(cl))) %>% select(Predictor, o, cell) %>% pivot_wider(names_from = o, values_from = cell) %>%
+  kable(align = "lrrrrr", caption = "Table A2. Full cumulative-moves models for all children, in SD of the outcome (standard errors)")
+```
+:::
+
+::: note
+Coefficients are per one-unit change in the predictor, so the fall-of-K row is per scale point. Reference groups: White, less than high school, city, never low-income. \* p \< .05. Coefficients on covariates describe associations with the other variables held constant and should not be read as effects.
+:::
+
+::: {#table-a3}
+```{r}
+tl <- c(cum_moves = "Years with a move", moved_k2 = "Moved in K-2nd", moved_35 = "Moved in 3rd-5th")
+sub_tests %>%
+  left_join(lw %>% select(outcome, term, sample, lw_est = estimate_sd, lw_p = p_value, lw_n = n), by = c("outcome", "term", "sample")) %>%
+  arrange(match(outcome, names(out_lab)), match(term, names(tl)), match(sample, samples)) %>%
+  transmute(Outcome = out_lab[outcome], Measure = tl[term], Group = sub(" low-income", "", sample),
+            Estimate = paste0(fmt(estimate_sd), " ", ci(conf_low_sd, conf_high_sd)), p = pval(p_value), `Adjusted p` = pval(p_fdr),
+            `Complete cases` = paste0(fmt(lw_est), star(lw_p)), `n, complete` = big(lw_n)) %>%
+  kable(align = "lllrrrrr", caption = "Table A3. All income-group estimates, with p-values adjusted for the false discovery rate and results from complete cases")
+```
+:::
+
+::: note
+Estimates in SD with 95% CIs, from multiple imputation with all covariates. Groups are never, sometimes, and always low-income. \* p \< .05 among complete cases.
+:::
+
+::: {#table-a4}
+```{r}
+int_tests %>%
+  mutate(group = if_else(grepl("Sometimes", term), "Sometimes vs. never", "Always vs. never"),
+         m = case_when(grepl("cum_moves", term) ~ "cum_moves", grepl("moved_k2", term) ~ "moved_k2", TRUE ~ "moved_35")) %>%
+  arrange(match(outcome, names(out_lab)), match(m, names(tl)), desc(group)) %>%
+  transmute(Outcome = out_lab[outcome], Measure = tl[m], Comparison = group,
+            Difference = paste0(fmt(estimate_sd), " ", ci(conf_low_sd, conf_high_sd)), p = pval(p_value), `Adjusted p` = pval(p_fdr)) %>%
+  kable(align = "lllrrr", caption = "Table A4. Tests of whether the association with moving differs between income groups")
+```
+:::
+
+::: note
+Interaction terms from full-sample models, in SD with 95% CIs. A positive difference means the estimate is higher (more positive) than among never low-income children.
+:::
+
+::: {#table-a5}
+```{r}
+fe %>% filter(term == "moved") %>%
+  mutate(Outcome = out_lab[outcome], Rounds = sub(" only| \\(all rounds\\)", "", waves),
+         cell = paste0(fmt(estimate), star(p_value), " (", fmt(std_error), ")")) %>%
+  arrange(match(outcome, names(out_lab)), Rounds) %>%
+  select(Outcome, Rounds, sample, cell) %>% pivot_wider(names_from = sample, values_from = cell) %>%
+  kable(align = "llrrrr", caption = "Table A5. Within-child estimates in original outcome points (standard errors), by rounds included")
+```
+:::
+
+::: note
+\* p \< .05 before adjusting for the number of tests. The K-5th version includes the kindergarten rounds, where the move indicator covers the whole period from birth to kindergarten.
+:::
+
+## Appendix B: Technical Notes
+
+**Imputation.** The imputation model used predictive mean matching for numeric and yes/no variables, multinomial models for race and locale, and a proportional odds model for parent education. Each variable's predictors were limited to those correlated with it at .15 or above, plus the survey weight, sex, and race. The model ran for 10 iterations. @fig-mice shows the trace for moving in 5th grade, one of the more often missing move variables. The lines mix freely without a trend, as they should. Study variables such as cumulative moves and income history were built after imputation, within each dataset.
+
+![Mean (left) and standard deviation (right) of the imputed values for moving between 4th and 5th grade, by iteration. Each line is one imputed dataset.](../output/figures/imputation_convergence.png){#fig-mice fig-alt="Trace plots across 10 iterations. The 20 lines overlap and show no trend."}
+
+**Estimation.** Regressions are weighted least squares with 80 paired-jackknife replicate weights. To make thousands of model fits practical, the code solves for the estimates directly. An automated test confirms that it matches the `survey` package's `svyglm()`.
+
+**Prediction.** The boosting model uses a learning rate of 0.05, a maximum depth of 4, at least 40 children per leaf, and early stopping. Permutation importance is computed on a 25% held-out sample and averaged over 10 shuffles, using total years with a move in place of the five yearly indicators. When predictors overlap, as income measures do here, shuffling one understates its importance because the model can lean on the others.
+
+**Reproducing the results.** Every estimate from this study comes from five scripts that run in order, from raw data to this page. See the [README](https://github.com/yjeffrey77/ecls-residential-mobility#readme) for instructions.

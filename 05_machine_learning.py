@@ -9,7 +9,8 @@
 
 #Goal: This file asks how well kindergarten-entry information plus a child's
 #moving history predicts 5th-grade math and reading, and whether a flexible
-#model (gradient boosting) beats the linear regression used in 04_models.R.
+#model (gradient boosting) beats the linear regression used in 04_models.R. It
+#also asks whether knowing a child's moves improves the prediction at all.
 
 #Note: The "# %%" lines split the file into Jupyter cells, so you can use Run
 #Cell in VS Code (Interactive window) or run the whole file with python. Run
@@ -70,8 +71,8 @@ TARGETS = {"math_w9": "5th-grade math", "read_w9": "5th-grade reading"}
 CATEGORICAL = ["race", "parent_ed", "locale", "income_group"]
 NUMERIC = [
     "cum_moves", "prek_moves", "moved_w4", "moved_w6", "moved_w7", "moved_w8",
-    "moved_w9", "math_w1", "read_w1", "social_w1", "extern_w1", "n_lowinc",
-    "male", "low_birth_wt", "multiple_birth", "married_at_birth",
+    "moved_w9", "math_w1", "read_w1", "social_w1", "extern_w1", "intern_w1",
+    "n_lowinc", "age_w1", "male", "low_birth_wt", "multiple_birth", "married_at_birth",
     "parent_employed", "immigrant_hh", "english_home", "first_time_k",
     "special_ed", "private_k",
 ]
@@ -79,9 +80,13 @@ NUMERIC = [
 #information as cum_moves, so keeping them would hide the role of total moves.
 PERIOD_MOVES = ["moved_w4", "moved_w6", "moved_w7", "moved_w8", "moved_w9"]
 NUMERIC_TOTAL = [c for c in NUMERIC if c not in PERIOD_MOVES]
+#Every variable about moving, left out in Part 4 to see what moves add
+ALL_MOVES = PERIOD_MOVES + ["cum_moves", "prek_moves"]
+NUMERIC_NO_MOVES = [c for c in NUMERIC if c not in ALL_MOVES]
 LABELS = {
     "math_w1": "Fall K math score", "read_w1": "Fall K reading score",
     "social_w1": "Fall K social skills", "extern_w1": "Fall K externalizing",
+    "intern_w1": "Fall K internalizing", "age_w1": "Age in fall K",
     "cum_moves": "Years with a move (K-5th)", "prek_moves": "Moves before K",
     "n_lowinc": "Rounds below 200% FPL", "parent_ed": "Parent education",
     "race": "Race/ethnicity", "income_group": "Income history",
@@ -142,14 +147,19 @@ def load_data():
 
 
 def cross_validate(df, target):
-    """5-fold cross-validated, survey-weighted performance for each model."""
-    X, y, w = df[CATEGORICAL + NUMERIC], df[target].to_numpy(), df[WEIGHT].to_numpy()
+    """5-fold cross-validated, survey-weighted performance for each model, with
+    and without the variables about moving (same folds, so scores are paired)."""
+    y, w = df[target].to_numpy(), df[WEIGHT].to_numpy()
+    feature_sets = {"With moves": NUMERIC, "Without moves": NUMERIC_NO_MOVES}
     rows = []
-    for fold, (tr, te) in enumerate(KFold(5, shuffle=True, random_state=SEED).split(X)):
-        for name, model in make_models().items():
-            model.fit(X.iloc[tr], y[tr], model__sample_weight=w[tr])
-            rmse, r2 = weighted_metrics(y[te], model.predict(X.iloc[te]), w[te])
-            rows.append({"target": target, "model": name, "fold": fold, "rmse": rmse, "r2": r2})
+    for fold, (tr, te) in enumerate(KFold(5, shuffle=True, random_state=SEED).split(df)):
+        for features, numeric in feature_sets.items():
+            X = df[CATEGORICAL + numeric]
+            for name, model in make_models(numeric).items():
+                model.fit(X.iloc[tr], y[tr], model__sample_weight=w[tr])
+                rmse, r2 = weighted_metrics(y[te], model.predict(X.iloc[te]), w[te])
+                rows.append({"target": target, "features": features, "model": name,
+                             "fold": fold, "rmse": rmse, "r2": r2})
     return pd.DataFrame(rows)
 
 
@@ -193,10 +203,17 @@ df.head()
 ## -----------------------------------------------------------------------------
 
 cv = pd.concat([cross_validate(df, t) for t in TARGETS])
-summary = cv.groupby(["target", "model"])[["rmse", "r2"]].agg(["mean", "std"]).round(3)
+summary = cv.groupby(["target", "features", "model"])[["rmse", "r2"]].agg(["mean", "std"]).round(3)
 summary.columns = ["_".join(c) for c in summary.columns]
 summary.reset_index().to_csv(RESULTS / "ml_cv_metrics.csv", index=False)
 print(summary)
+
+#Change in R-squared from adding the moving variables, fold by fold
+gain = cv.pivot(index=["target", "model", "fold"], columns="features", values="r2")
+gain["r2_gain"] = gain["With moves"] - gain["Without moves"]
+gain = gain.groupby(["target", "model"])["r2_gain"].agg(["mean", "min", "max"]).round(4)
+gain.reset_index().to_csv(RESULTS / "ml_moves_gain.csv", index=False)
+print(gain)
 
 # %%
 ## -----------------------------------------------------------------------------
@@ -224,14 +241,14 @@ def finish(fig, name):
 ## Part 6 - Figure: Top Predictors
 ## -----------------------------------------------------------------------------
 
-fig, axes = plt.subplots(1, len(TARGETS), figsize=(12, 5), sharex=False)
+plt.rcParams.update({"axes.spines.top": False, "axes.spines.right": False})
+fig, axes = plt.subplots(1, len(TARGETS), figsize=(9.5, 4.2), sharex=False)
 for ax, (t, label) in zip(axes, TARGETS.items()):
     top = importance[importance.target == t].nlargest(10, "rmse_increase").iloc[::-1]
     ax.barh([LABELS.get(f, f) for f in top.feature], top.rmse_increase,
-            xerr=top.sd, color="#3b4a6b")
+            xerr=top.sd, color="#263445", ecolor="#8fa3ba")
     ax.set_title(label)
     ax.set_xlabel("Increase in RMSE when shuffled (points)")
-fig.suptitle("What predicts 5th-grade scores? (gradient boosting, permutation importance)")
 fig.tight_layout()
 finish(fig, "ml_importance.png")
 
@@ -243,7 +260,8 @@ finish(fig, "ml_importance.png")
 fig, ax = plt.subplots(figsize=(6, 4))
 for t, label in TARGETS.items():
     d = dependence[dependence.target == t]
-    ax.plot(d.cum_moves, d.predicted - d.predicted.iloc[0], marker="o", label=label)
+    ax.plot(d.cum_moves, d.predicted - d.predicted.iloc[0], marker="o", label=label,
+            color={"math_w9": "#263445", "read_w9": "#ff8f5e"}[t])
 ax.axhline(0, color="grey", lw=0.8)
 ax.set_xlabel("Years with a move, K-5th grade")
 ax.set_ylabel("Predicted score vs. no moves (points)")

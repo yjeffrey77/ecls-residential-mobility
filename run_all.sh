@@ -8,4 +8,4 @@ Rscript 02_clean.R
 Rscript 03_impute.R
 Rscript 04_models.R
 python 05_machine_learning.py
-quarto render report/index.qmd
+bash render_report.sh

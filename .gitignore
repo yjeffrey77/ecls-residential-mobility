@@ -17,3 +17,6 @@ report/.quarto/
 /.quarto/
 
 **/*.quarto_ipynb
+
+#Copyrighted papers used for reference
+_articles/

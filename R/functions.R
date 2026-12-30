@@ -282,6 +282,32 @@ ecls_design <- function(d) {
   )
 }
 
+#Weighted least squares with replicate-weight standard errors.
+#
+#Gives the same coefficients and standard errors as survey::svyglm() with
+#ecls_design() (checked in tests/test_models.R), but solves the normal equations
+#directly, which is much faster when a model is refit for 80 replicates x 20
+#imputed datasets. The variance is the sum of squared deviations of the replicate
+#estimates from the full-sample estimate (JK2, multiplier 1).
+fit_replicate_wls <- function(formula, d) {
+  mf <- model.frame(formula, d, na.action = na.omit)
+  X  <- model.matrix(formula, mf)
+  y  <- model.response(mf)
+  kept <- setdiff(seq_len(nrow(d)), attr(mf, "na.action"))
+  W  <- as.matrix(d[kept, c(WEIGHT, REP_WEIGHTS)])
+  B  <- vapply(seq_len(ncol(W)), function(r) {
+    s <- sqrt(W[, r])
+    Xs <- X * s
+    drop(solve(crossprod(Xs), crossprod(Xs, y * s)))
+  }, numeric(ncol(X)))
+  B <- matrix(B, nrow = ncol(X), dimnames = list(colnames(X), NULL))
+  structure(list(coefficients = B[, 1],
+                 vcov = tcrossprod(B[, -1, drop = FALSE] - B[, 1]),
+                 df.residual = qr(W[, -1])$rank - ncol(X)),
+            class = "replicate_wls")
+}
+vcov.replicate_wls <- function(object, ...) object$vcov
+
 #Tidy a pooled (MIcombine) or single model into a coefficient table.
 tidy_pooled <- function(fit) {
   est <- coef(fit)
