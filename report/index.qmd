@@ -86,7 +86,7 @@ impv <- function(t, f) imp$rmse_increase[imp$target == t & imp$feature == f]
 ```
 
 ::: top-link
-Short on time? [Read the executive summary](summary.html)
+Short on time? [Read the executive summary](summary.html) or [download this article as a PDF](moving-through-elementary-school.pdf).
 :::
 
 ::: summary

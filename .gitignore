@@ -20,6 +20,3 @@ report/.quarto/
 
 #Copyrighted papers used for reference
 _articles/
-
-#Optional PDF copies made by render_report.sh --pdf
-/pdf/

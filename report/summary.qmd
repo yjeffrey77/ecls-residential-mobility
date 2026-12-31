@@ -32,6 +32,10 @@ dv  <- function(v) { x <- de$mean[de$variable == v & de$sample == "All children"
 moved <- 100 * (dv("moves_1") + dv("moves_2") + dv("moves_3plus"))
 ```
 
+::: top-link
+[Read the full technical report](index.html) or [download this summary as a PDF](moving-through-elementary-school-summary.pdf).
+:::
+
 ::: summary
 ## Executive Summary
 
@@ -106,13 +110,13 @@ Other research differs on timing. A 2023 study of the same kindergarten class, u
 
 ## Technical Report
 
-The [full technical report](index.html) covers everything behind this summary. These links go straight to each part:
+The [full technical report](https://yjeffrey77.github.io/ecls-residential-mobility/) covers everything behind this summary. These links go straight to each part:
 
-- [Introduction](index.html#introduction): earlier research and the research questions
-- [Methodology](index.html#methodology): data, measures, and models
-- [Results](index.html#results): all tables and figures
-- [Discussion](index.html#discussion): how the findings compare with other studies
-- [Limitations](index.html#limitations-and-opportunities-for-future-research): what the study cannot show, and next steps
-- [Appendix](index.html#appendix-a-full-results): full results and technical notes
+- [Introduction](https://yjeffrey77.github.io/ecls-residential-mobility/#introduction): earlier research and the research questions
+- [Methodology](https://yjeffrey77.github.io/ecls-residential-mobility/#methodology): data, measures, and models
+- [Results](https://yjeffrey77.github.io/ecls-residential-mobility/#results): all tables and figures
+- [Discussion](https://yjeffrey77.github.io/ecls-residential-mobility/#discussion): how the findings compare with other studies
+- [Limitations](https://yjeffrey77.github.io/ecls-residential-mobility/#limitations-and-opportunities-for-future-research): what the study cannot show, and next steps
+- [Appendix](https://yjeffrey77.github.io/ecls-residential-mobility/#appendix-a-full-results): full results and technical notes
 
 The [code](https://github.com/yjeffrey77/ecls-residential-mobility) is also public.

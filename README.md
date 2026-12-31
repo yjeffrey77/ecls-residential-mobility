@@ -54,7 +54,7 @@ report/
 tests/
   test_recodes.R        unit tests for the recodes
   test_models.R         unit test for the regression solver
-render_report.sh        renders the article and summary (add --pdf for PDF copies)
+render_report.sh        renders the article and summary as web pages and PDFs
 run_all.sh              runs everything in order
 ```
 
