@@ -2,7 +2,10 @@
 
 **How residential moves from kindergarten to 5th grade relate to children's math, reading, and social-behavioral skills.** Uses nationally representative data from the Early Childhood Longitudinal Study (ECLS-K:2011), public-use file.
 
-📄 **[Read the full article](https://yjeffrey77.github.io/ecls-residential-mobility/)**
+📄 **Read the study**
+
+- **Executive summary:** [web page](https://yjeffrey77.github.io/ecls-residential-mobility/summary.html) or [PDF](https://yjeffrey77.github.io/ecls-residential-mobility/moving-through-elementary-school-summary.pdf)
+- **Technical report:** [web page](https://yjeffrey77.github.io/ecls-residential-mobility/) or [PDF](https://yjeffrey77.github.io/ecls-residential-mobility/moving-through-elementary-school.pdf)
 
 ![Cumulative moves and 5th-grade outcomes](output/figures/cumulative_moves.png)
 
